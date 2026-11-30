@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Restaurant;
 use App\Models\RestaurantOrder;
 use App\Models\Ride;
 use App\Models\RideOffer;
@@ -37,6 +38,10 @@ Broadcast::channel('driver.{id}', function ($user, $id) {
  */
 Broadcast::channel('notifications.{id}', function ($user, $id) {
     return (int) $user->id === (int) $id;
+});
+
+Broadcast::channel('restaurant-orders.{restaurantId}', function ($user, $restaurantId) {
+    return Restaurant::whereKey($restaurantId)->where('user_id', $user->id)->exists();
 });
 
 /**
@@ -125,6 +130,10 @@ Broadcast::channel('ride-offer.{offerId}', function ($user, $offerId) {
  */
 Broadcast::channel('admin.live', function ($user) {
     return $user->can('view support requests');
+});
+
+Broadcast::channel('dispatch-dashboard', function ($user) {
+    return $user->canAny(['view custom rides', 'view delivery', 'view live tracking']);
 });
 
 /**

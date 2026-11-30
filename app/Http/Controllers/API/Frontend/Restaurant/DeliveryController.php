@@ -10,7 +10,6 @@ use App\Models\Ride;
 use App\Models\RideDriverLog;
 use App\Models\RideOffer;
 use Illuminate\Http\Request;
-use App\Services\FirebaseService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -18,13 +17,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class DeliveryController extends Controller
 {
-    protected $firebase;
-
-    public function __construct(FirebaseService $firebase)
-    {
-        $this->firebase = $firebase->getDatabase();
-    }
-
     public function getHomeData(Request $request)
     {
         try {
@@ -87,19 +79,11 @@ class DeliveryController extends Controller
                 return response()->json(['rides' => [], 'online_status' => 'offline', 'active_delivery' => $active, 'active_deliveries' => $activeList], 200);
             }
 
-            // The rider's current position, sent with each job check. Jobs go
-            // to riders near the restaurant, so a stale or missing position
-            // means no jobs at all.
-            $lat = $request->input('latitude', $request->input('lat'));
-            $lng = $request->input('longitude', $request->input('lang'));
-            if (is_numeric($lat) && is_numeric($lng) && abs($lat) <= 90 && abs($lng) <= 180) {
-                $driver->forceFill(['lat' => $lat, 'lang' => $lng, 'last_location_at' => now()])->saveQuietly();
-            }
             if ($driver->lat === null || $driver->lang === null) {
                 return response()->json([
                     'rides' => [],
                     'location_missing' => true,
-                    'message' => 'Location needed: send latitude and longitude to see nearby jobs.',
+                    'message' => 'Location needed: send latitude and longitude to the delivery location endpoint.',
                     'active_delivery' => $active,
                     'active_deliveries' => $activeList,
                 ], 200);
@@ -124,11 +108,12 @@ class DeliveryController extends Controller
             // One job at a time, nearest rider first, with a time limit and
             // repeat rounds -- see FoodDispatchService.
             // -------------------------
-            $ride = \App\Services\FoodDispatchService::offerFor($driver, (int) $driverVehicleType);
+            $ride = \App\Services\FoodDispatchService::currentOfferFor($driver, (int) $driverVehicleType);
             $rides = collect($ride ? [$ride] : []);
             if ($ride) {
                 $ride->distance = round($this->kmTo($driver, $ride), 2);
                 $ride->offer_timeout_seconds = \App\Services\FoodDispatchService::timeoutSeconds();
+                $ride->offer_seconds_remaining = max(0, $ride->offer_expires_at->getTimestamp() - now()->getTimestamp());
                 Log::info('Ride Sent to Driver', ['driver_id' => $driver->id, 'ride_id' => $ride->id, 'round' => $ride->offer_round]);
                 // A second order from the same restaurant, on top of what he has.
                 $ride->is_batch = !empty($activeList);
@@ -432,6 +417,7 @@ class DeliveryController extends Controller
         $rideDriverLog->action = 'rejected';
         $rideDriverLog->note = 'Driver rejected the delivery ride offer';
         $rideDriverLog->save();
+        \App\Services\FoodDispatchService::trigger($rideDriverLog->ride_id);
 
         return response()->json([
             'message' => 'Offer rejected successfully'
@@ -728,11 +714,11 @@ class DeliveryController extends Controller
         }
 
         if (!$request->filled('order_id')) {
-            \App\Models\User::whereKey(auth()->id())->update([
+            $request->user()->forceFill([
                 'lat' => $request->latitude,
                 'lang' => $request->longitude,
                 'last_location_at' => now(),
-            ]);
+            ])->save();
             return response()->json(['message' => 'Location updated.'], Response::HTTP_OK);
         }
 
@@ -757,11 +743,11 @@ class DeliveryController extends Controller
 
             // Batch 3 Part 4 -- keep the rider's own position and sign of
             // life current too (dispatch distance + auto-offline).
-            \App\Models\User::whereKey(auth()->id())->update([
+            $request->user()->forceFill([
                 'lat' => $request->latitude,
                 'lang' => $request->longitude,
                 'last_location_at' => now(),
-            ]);
+            ])->save();
 
             try {
                 broadcast(new \App\Events\RiderLocationUpdated($order));

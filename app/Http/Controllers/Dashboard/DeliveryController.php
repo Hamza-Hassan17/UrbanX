@@ -1134,6 +1134,7 @@ class DeliveryController extends Controller
             \App\Services\FoodOrderFlowService::notifyRestaurant($order, 'Order updated by admin', "Order #{$order->order_number} status changed to " . str_replace('_', ' ', $order->status) . '.');
             if ($oldStatus === 'pending' && $order->status === 'accepted') {
                 \App\Services\DeliveryAssignmentService::assignPreferredRider($order);
+                \App\Services\FoodDispatchService::trigger($order->ride_id);
             }
         }
         if ($ride->driver_id) {

@@ -33,7 +33,12 @@ class RideStatusUpdated implements ShouldBroadcastNow
 
     public function broadcastOn()
     {
-        return new PrivateChannel('ride.' . $this->ride->id);
+        $channels = [new PrivateChannel('ride.' . $this->ride->id)];
+        if ($this->ride->driver_id) {
+            $channels[] = new PrivateChannel('driver.' . $this->ride->driver_id);
+        }
+
+        return $channels;
     }
 
     public function broadcastAs()

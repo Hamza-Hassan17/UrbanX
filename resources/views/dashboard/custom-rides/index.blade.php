@@ -2119,6 +2119,6 @@
             }
         });
 
-        setInterval(refreshDispatchStats, 5000);
+        window.watchDispatchDashboard(['jobs', 'presence', 'location'], refreshDispatchStats);
     </script>
 @endsection

@@ -8,6 +8,7 @@
     @include('layouts.meta')
     @include('layouts.css')
     @yield('css')
+    <script src="{{ asset('js/dispatch-realtime.js') }}"></script>
     <style>
         .menu-vertical .menu-item .menu-toggle::after {
             color: #fff;
@@ -110,6 +111,8 @@
                     },
                 },
             });
+
+            window.dispatchEvent(new CustomEvent('urban:echo-ready', { detail: window.Echo }));
 
             // TEMP diagnostic -- remove once the intermittent "message sent
             // but didn't arrive live" issue is root-caused. Logs every

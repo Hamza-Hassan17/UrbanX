@@ -11,8 +11,10 @@ Send your existing Sanctum bearer token on this request exactly like any other A
 
 | Channel | Who can subscribe | What it carries |
 |---|---|---|
-| `private-ride.{rideId}` | The ride's passenger, its assigned driver, and admin/dispatcher roles | `driver.location`, `ride.status`, `ride.progress`, `ride.route`, `nearby.drivers` |
+| `private-ride.{rideId}` | The ride's passenger, its assigned driver, and admin/dispatcher roles | `driver.location`, `ride.status.updated`, `ride.progress`, `ride.route`, `nearby.drivers` |
 | `private-driver.{driverId}` | That driver only | `ride.requested`, `ride.unavailable` |
+| `private-restaurant-orders.{restaurantId}` | The restaurant owner | `order.updated` for new and updated orders in the Partner inbox. Use `restaurant.id` from `GET /api/restaurant/home`. |
+| `private-support-request.{id}` | The request owner and authorized support staff | `support.message`, `support.request.status` |
 
 Subscribe to `private-ride.{rideId}` as soon as a ride exists (right after requesting a ride, or right after a driver accepts one) — `nearby.drivers` and everything else all arrive on this one channel.
 
@@ -42,7 +44,7 @@ Dismiss the accept popup for this `ride_id` — either another driver accepted i
 { "ride_id": 8812 }
 ```
 
-### `ride.status` — on `private-ride.{rideId}`
+### `ride.status.updated` — on `private-ride.{rideId}`
 Fired on every status transition. Full ride snapshot each time (not a diff).
 
 ```json
@@ -192,7 +194,7 @@ No new endpoints to call. Just subscribe to `private-ride.{rideId}` once a ride 
 
 ## Known gaps / not built in this pass
 - Mid-ride reroute detection (`ride.route` with `reason: "reroute"`) isn't implemented — `ride.route` only fires on accept/start.
-- `ride.completed` isn't a separate event — the final state comes through `ride.status` with `status: "completed"` (no fare breakdown object; `total_fare` is already fixed and known from earlier events).
+- The final state comes through `ride.status.updated` with `status: "completed"` and the fare in `total_fare`.
 - No `accept_deadline` on `ride.requested` yet.
 - No explicit ride state-machine validation (invalid transitions aren't rejected with a 409) — out of scope for this pass, ask if this becomes a real problem.
 

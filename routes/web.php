@@ -32,7 +32,6 @@ use App\Http\Controllers\Dashboard\VehicleTypeIconController;
 use App\Http\Controllers\Dashboard\Restaurant\CategoryController as RestaurantCategoryController;
 use App\Http\Controllers\Dashboard\Restaurant\RestaurantsController;
 use App\Http\Controllers\Dashboard\Restaurant\RestaurantVoucherController;
-use App\Http\Controllers\FirebaseController;
 use App\Http\Middleware\CheckAccountActivation;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
@@ -402,7 +401,6 @@ Route::name('frontend.')->group(function () {
 
 });
 
-Route::get('/firebase-test', [FirebaseController::class, 'test']);
 
 
 //Artisan Routes

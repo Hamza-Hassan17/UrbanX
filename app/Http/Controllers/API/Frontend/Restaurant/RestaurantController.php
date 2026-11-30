@@ -11,7 +11,6 @@ use App\Models\RestaurantOrder;
 use App\Models\RestaurantReview;
 use App\Models\Ride;
 use App\Models\User;
-use App\Services\FirebaseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -20,13 +19,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class RestaurantController extends Controller
 {
-    protected $firebase;
-
-    public function __construct(FirebaseService $firebase)
-    {
-        $this->firebase = $firebase->getDatabase();
-    }
-
     public function getHomeData(Request $request)
     {
         try {
@@ -618,6 +610,7 @@ class RestaurantController extends Controller
             Ride::where('id', $order->ride_id)->where('status', 'requested')->update(['requested_at' => now()]);
             // Admin booking with a chosen rider: he gets it now if he's free.
             \App\Services\DeliveryAssignmentService::assignPreferredRider($order);
+            \App\Services\FoodDispatchService::trigger($order->ride_id);
 
             \App\Services\FoodOrderFlowService::notifyCustomer($order, 'Order accepted', "{$restaurant->name} accepted your order.");
 

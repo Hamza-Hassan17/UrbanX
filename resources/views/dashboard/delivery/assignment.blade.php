@@ -997,7 +997,6 @@
             clearFormRider();
         }
 
-        // ---------------- Stats polling ----------------
         async function refreshStats() {
             try {
                 const res = await fetch(DISPATCH.statsUrl, { headers: { 'Accept': 'application/json' } });
@@ -1257,7 +1256,7 @@
         });
 
         initMap();
-        setInterval(() => { if (!document.hidden) refreshStats(); }, 10000);
+        window.watchDispatchDashboard(['jobs', 'presence', 'location'], refreshStats);
     </script>
 
     @include('dashboard.partials.queue-scripts', [

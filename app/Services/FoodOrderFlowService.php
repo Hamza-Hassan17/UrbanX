@@ -48,12 +48,14 @@ class FoodOrderFlowService
     public static function riderHeadingToRestaurant(RestaurantOrder $order, User $rider): void
     {
         Ride::whereKey($order->ride_id)->whereIn('status', ['accepted', 'en_route'])->update(['status' => 'en_route']);
+        \App\Events\DispatchDashboardChanged::publish('jobs');
         self::notifyRestaurant($order, 'Rider on the way', "Rider {$rider->name} is on the way to collect order #{$order->order_number}.");
     }
 
     public static function riderArrived(RestaurantOrder $order, User $rider): void
     {
         Ride::whereKey($order->ride_id)->whereIn('status', ['accepted', 'en_route', 'arrived'])->update(['status' => 'arrived', 'arrived_at' => now()]);
+        \App\Events\DispatchDashboardChanged::publish('jobs');
         self::notifyRestaurant($order, 'Rider arrived', "Rider {$rider->name} has arrived for order #{$order->order_number}.");
     }
 
@@ -69,6 +71,7 @@ class FoodOrderFlowService
         $order->status = 'picked_up';
         $order->save();
         Ride::whereKey($order->ride_id)->whereNotIn('status', ['completed', 'cancelled'])->update(['status' => 'started', 'started_at' => now()]);
+        \App\Events\DispatchDashboardChanged::publish('jobs');
 
         $rider = self::rider($order);
         $name = $rider?->name ?? 'your rider';

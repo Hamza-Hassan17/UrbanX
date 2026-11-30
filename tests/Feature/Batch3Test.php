@@ -540,6 +540,143 @@ class Batch3Test extends TestCase
         $this->assertSame($cover, $r['restaurant']->fresh()->cover_image);
     }
 
+    public function test_partner_order_inbox_broadcasts_and_is_private_to_the_restaurant_owner(): void
+    {
+        $r = $this->makeRestaurant();
+        $restaurantId = $r['restaurant']->id;
+        $order = new RestaurantOrder(['restaurant_id' => $restaurantId, 'status' => 'pending']);
+        $order->id = 123;
+        $event = new \App\Events\RestaurantOrderUpdated($order);
+        $this->assertSame('order.updated', $event->broadcastAs());
+        $this->assertSame(
+            ['private-restaurant-order.123', 'private-restaurant-orders.' . $restaurantId],
+            array_map(fn ($channel) => $channel->name, $event->broadcastOn())
+        );
+
+        config([
+            'broadcasting.default' => 'pusher',
+            'broadcasting.connections.pusher.key' => 'test-key',
+            'broadcasting.connections.pusher.secret' => 'test-secret',
+            'broadcasting.connections.pusher.app_id' => 'test-app',
+        ]);
+        $payload = ['socket_id' => '123.456', 'channel_name' => 'private-restaurant-orders.' . $restaurantId];
+        Sanctum::actingAs($r['owner'], ['*']);
+        $this->postJson('/api/broadcasting/auth', $payload)->assertOk()->assertJsonStructure(['auth']);
+        Sanctum::actingAs($this->makeUser('user'), ['*']);
+        $this->postJson('/api/broadcasting/auth', $payload)->assertForbidden();
+    }
+
+    public function test_food_dispatch_offers_and_reoffers_without_rider_job_polls(): void
+    {
+        $event = \App\Events\FoodDeliveryOffered::class;
+        \Illuminate\Support\Facades\Event::fake([$event]);
+        $r = $this->makeRestaurant();
+        $customer = $this->makeUser('user');
+        $type = $this->vehicleType(true);
+        $ride = $this->makeRide($type, $customer);
+        $order = RestaurantOrder::forceCreate([
+            'restaurant_id' => $r['restaurant']->id, 'customer_id' => $customer->id,
+            'order_number' => 'B3-WS-' . uniqid(), 'subtotal' => 500, 'total_price' => 600,
+            'delivery_lat' => '10.01', 'delivery_lang' => '10.01',
+            'payment_method' => 'cod', 'payment_status' => 'unpaid', 'status' => 'pending', 'ride_id' => $ride->id,
+        ]);
+
+        $riders = collect(['10.001', '10.002', '10.003'])->map(function ($longitude) use ($type) {
+            $rider = $this->makeDriver($type, ['lang' => $longitude, 'online_status' => 'online', 'last_location_at' => now()]);
+            $rider->syncRoles([Role::findOrCreate('rider', 'web')]);
+            return $rider;
+        });
+        $pollOnlyRider = $this->makeDriver($type, ['online_status' => 'online']);
+        $pollOnlyRider->syncRoles([Role::findOrCreate('rider', 'web')]);
+        $pollOnlyRider->forceFill(['last_job_poll_at' => now()])->save();
+
+        $order->update(['status' => 'accepted']);
+        Sanctum::actingAs($riders[0], ['*']);
+        $this->getJson('/api/restaurant/delivery/get-rides?latitude=1&longitude=1')
+            ->assertOk()->assertJsonPath('rides', []);
+        $this->assertEquals(10, $riders[0]->fresh()->lat);
+        $this->assertDatabaseMissing('ride_driver_logs', ['ride_id' => $ride->id]);
+        $order->update(['status' => 'pending']);
+
+        Sanctum::actingAs($r['owner'], ['*']);
+        $this->postJson("/api/restaurant/order/{$order->id}/accept")->assertOk();
+        \Illuminate\Support\Facades\Event::assertDispatched($event, function ($offer) use ($ride, $riders) {
+            return $offer->broadcastOn()->name === 'private-driver.' . $riders[0]->id
+                && $offer->broadcastAs() === 'delivery.offer.created'
+                && $offer->broadcastWith()['ride_id'] === $ride->id;
+        });
+        \App\Services\FoodDispatchService::dispatch($ride->id);
+        \Illuminate\Support\Facades\Event::assertDispatchedTimes($event, 1);
+        $this->assertNull($riders[0]->fresh()->last_job_poll_at);
+
+        Sanctum::actingAs($riders[0], ['*']);
+        $this->postJson('/api/restaurant/delivery/reject-ride', ['ride_id' => $ride->id])->assertOk();
+        \Illuminate\Support\Facades\Event::assertDispatched($event, fn ($offer) => $offer->broadcastOn()->name === 'private-driver.' . $riders[1]->id);
+
+        \App\Models\RideDriverLog::where('ride_id', $ride->id)->where('driver_id', $riders[1]->id)
+            ->update(['updated_at' => now()->subSeconds(\App\Services\FoodDispatchService::timeoutSeconds() + 1)]);
+        \App\Services\FoodDispatchService::sweep();
+        \Illuminate\Support\Facades\Event::assertDispatched($event, fn ($offer) => $offer->broadcastOn()->name === 'private-driver.' . $riders[2]->id);
+        \Illuminate\Support\Facades\Event::assertDispatchedTimes($event, 3);
+
+        Sanctum::actingAs($riders[2], ['*']);
+        $this->getJson('/api/restaurant/delivery/get-rides')->assertOk()
+            ->assertJsonPath('rides.0.id', $ride->id)
+            ->assertJsonStructure(['rides' => [['offer_expires_at', 'offer_seconds_remaining']]]);
+    }
+
+    public function test_taxi_dispatch_notifies_the_selected_driver_and_assignment_uses_the_driver_channel(): void
+    {
+        $event = \App\Events\NewRideRequested::class;
+        \Illuminate\Support\Facades\Event::fake([$event]);
+        $type = $this->vehicleType(false);
+        $driver = $this->makeDriver($type);
+        $ride = $this->makeRide($type, $this->makeUser('user'));
+
+        $this->assertTrue(OfferDispatchService::offerToNextDriver($ride));
+        \Illuminate\Support\Facades\Event::assertDispatched($event, function ($offer) use ($driver, $ride) {
+            return $offer->broadcastOn()->name === 'private-driver.' . $driver->id
+                && $offer->broadcastWith()['ride_id'] === $ride->id;
+        });
+
+        $ride->driver_id = $driver->id;
+        $channels = (new \App\Events\RideStatusUpdated($ride))->broadcastOn();
+        $this->assertSame(
+            ['private-ride.' . $ride->id, 'private-driver.' . $driver->id],
+            array_map(fn ($channel) => $channel->name, $channels)
+        );
+    }
+
+    public function test_dispatch_dashboard_updates_after_commit_and_requires_workspace_permission(): void
+    {
+        $event = \App\Events\DispatchDashboardChanged::class;
+        \Illuminate\Support\Facades\Event::fake([$event]);
+        $ride = $this->makeRide($this->vehicleType(false), $this->makeUser('user'));
+        \Illuminate\Support\Facades\Event::assertDispatched($event, fn ($update) =>
+            $update->topic === 'jobs' && $update->broadcastOn()->name === 'private-dispatch-dashboard'
+        );
+
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        try {
+            $ride->update(['status' => 'cancelled']);
+            \Illuminate\Support\Facades\Event::assertDispatchedTimes($event, 1);
+        } finally {
+            \Illuminate\Support\Facades\DB::rollBack();
+        }
+        \Illuminate\Support\Facades\Event::assertDispatchedTimes($event, 1);
+
+        config([
+            'broadcasting.default' => 'pusher',
+            'broadcasting.connections.pusher.key' => 'test-key',
+            'broadcasting.connections.pusher.secret' => 'test-secret',
+            'broadcasting.connections.pusher.app_id' => 'test-app',
+        ]);
+        $payload = ['socket_id' => '123.456', 'channel_name' => 'private-dispatch-dashboard'];
+        $this->actingAs($this->makeAdmin(['rides'], ['view custom rides']))
+            ->postJson('/broadcasting/auth', $payload)->assertOk()->assertJsonStructure(['auth']);
+        $this->actingAs($this->makeUser('user'))->postJson('/broadcasting/auth', $payload)->assertForbidden();
+    }
+
     // ------------------------------------------------- Part 4: online/offline
 
     public function test_go_online_offline_and_offline_driver_gets_no_jobs(): void

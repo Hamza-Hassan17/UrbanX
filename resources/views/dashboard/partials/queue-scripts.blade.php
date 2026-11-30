@@ -2,9 +2,7 @@
     Shared Ride/Order Queue JS (Phase 2 of the admin workspace split).
     Pairs with queue-table.blade.php. Pure vanilla JS (no new framework),
     matching the rest of this page's existing style. refreshQueue() is the
-    one entry point for both a filter change and the poll -- the docblock
-    on it covers why, and it's the thing to point a future WebSocket event
-    at instead of the poll once Soketi/Reverb replaces Firebase here.
+    entry point for filter changes and live job updates.
 
     Expected variables:
     - $queueUrl, $queuePresetUrl (routes)
@@ -36,6 +34,7 @@
     const WINDOW_CYCLE = ['1', '2', '4', '8', '12', '24', 'all'];
     let queueFilters = { ...DEFAULT_QUEUE_FILTERS, ...(lastQueueFilters || {}) };
     let queueRequestInFlight = false;
+    let queueRefreshPending = false;
 
     function renderQueueTable(rides) {
         const tbody = document.getElementById('queue-table-body');
@@ -94,7 +93,10 @@
     }
 
     async function refreshQueue() {
-        if (queueRequestInFlight) return;
+        if (queueRequestInFlight) {
+            queueRefreshPending = true;
+            return;
+        }
         queueRequestInFlight = true;
         try {
             const response = await fetch(`${queueUrl}?${queueParams()}`, {
@@ -108,6 +110,10 @@
             console.error('Queue refresh failed:', error);
         } finally {
             queueRequestInFlight = false;
+            if (queueRefreshPending) {
+                queueRefreshPending = false;
+                refreshQueue();
+            }
         }
     }
 
@@ -202,10 +208,5 @@
 
     syncQueueToolbar();
     refreshQueue();
-    setInterval(() => {
-        if (!document.hidden) refreshQueue();
-    }, 10000);
-    document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) refreshQueue();
-    });
+    window.watchDispatchDashboard(['jobs'], refreshQueue);
 </script>

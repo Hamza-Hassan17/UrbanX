@@ -173,6 +173,11 @@ class OfferDispatchService
         }
 
         self::createOffer($ride, $driver);
+        try {
+            broadcast(new \App\Events\NewRideRequested($ride, $driver->id));
+        } catch (\Throwable $e) {
+            Log::error('Ride re-offer broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+        }
         return true;
     }
 

@@ -9,6 +9,8 @@ use App\Models\RideOffer;
 use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Food delivery jobs go to one rider at a time, nearest to the restaurant
@@ -17,9 +19,7 @@ use Illuminate\Support\Collection;
  * been tried, admins are alerted and a new round starts from the nearest
  * again, up to the configured number of rounds.
  *
- * "Nearby" = online riders within the pickup radius whose app asked for
- * jobs in the last ACTIVE_SECONDS (a rider whose app is closed is skipped
- * instead of holding the job).
+ * Nearby riders must have recent location activity.
  */
 class FoodDispatchService
 {
@@ -43,60 +43,91 @@ class FoodDispatchService
         return (float) FareBreakdownService::foodDeliveryFeeSettings()['max_distance_km'];
     }
 
-    /** The job this rider should see right now, or null. */
-    public static function offerFor(User $rider, int $vehicleTypeId): ?Ride
+    /** Read the current offer without changing rider presence or dispatch state. */
+    public static function currentOfferFor(User $rider, int $vehicleTypeId): ?Ride
     {
-        $rider->forceFill(['last_job_poll_at' => now()])->saveQuietly();
-        if ($rider->lat === null || $rider->lang === null) {
+        $timeout = self::timeoutSeconds();
+        $ride = self::openJobs()
+            ->where('vehicle_type_id', $vehicleTypeId)
+            ->join('ride_driver_logs', function ($join) use ($rider, $timeout) {
+                $join->on('ride_driver_logs.ride_id', '=', 'rides.id')
+                    ->on('ride_driver_logs.round', '=', 'rides.offer_round')
+                    ->where('ride_driver_logs.driver_id', $rider->id)
+                    ->where('ride_driver_logs.action', 'sent')
+                    ->where('ride_driver_logs.updated_at', '>', now()->subSeconds($timeout));
+            })
+            ->latest('ride_driver_logs.updated_at')
+            ->first(['rides.*', 'ride_driver_logs.updated_at as offer_updated_at']);
+
+        if ($ride) {
+            $ride->offer_expires_at = \Illuminate\Support\Carbon::parse($ride->offer_updated_at)->addSeconds($timeout);
+            unset($ride->offer_updated_at);
+        }
+
+        return $ride;
+    }
+
+    public static function dispatch(?int $rideId): ?RideDriverLog
+    {
+        if (!$rideId) {
             return null;
         }
-        // A rider on a delivery only sees jobs he may combine with it
-        // (OrderBatchingService); otherwise no offers until he's done.
-        $busy = in_array((int) $rider->id, self::busyRiderIds(), true);
 
-        $candidates = self::openJobs()
-            ->where('vehicle_type_id', $vehicleTypeId)
-            ->get()
-            ->filter(fn ($ride) => !$busy || OrderBatchingService::check((int) $rider->id, $ride) === null)
-            ->filter(fn ($ride) => self::km($rider->lat, $rider->lang, $ride->pickup_latitude, $ride->pickup_longitude) <= self::radiusKm())
-            ->sortBy(fn ($ride) => self::km($rider->lat, $rider->lang, $ride->pickup_latitude, $ride->pickup_longitude));
-
-        foreach ($candidates as $ride) {
-            // Two passes: if this rider's poll finishes a round, look again
-            // in the new round straight away.
-            for ($pass = 0; $pass < 2; $pass++) {
-                $state = self::state($ride);
-
-                if ($state['active']) {
-                    if ((int) $state['active']->driver_id === (int) $rider->id) {
-                        return $ride;
-                    }
-                    continue 2;
-                }
-
-                $pool = $state['pool'];
-                if ($pool->isEmpty()) {
-                    if ($state['tried']->isNotEmpty() && self::endRound($ride)) {
-                        continue;
-                    }
-                    continue 2;
-                }
-
-                if ((int) $pool->first()->id === (int) $rider->id) {
-                    RideDriverLog::create([
-                        'ride_id' => $ride->id,
-                        'driver_id' => $rider->id,
-                        'action' => 'sent',
-                        'round' => $ride->offer_round,
-                        'note' => "Offered (round {$ride->offer_round})",
-                    ]);
-                    return $ride;
-                }
-                continue 2;
+        return DB::transaction(function () use ($rideId) {
+            $ride = self::openJobs()->lockForUpdate()->find($rideId);
+            if (!$ride) {
+                return null;
             }
-        }
 
-        return null;
+            $state = self::state($ride);
+            if (!$state['active'] && $state['pool']->isEmpty() && $state['tried']->isNotEmpty() && self::endRound($ride)) {
+                $state = self::state($ride);
+            }
+
+            if ($state['active']) {
+                return $state['active'];
+            }
+
+            $rider = $state['pool']->first(function (User $candidate) {
+                User::whereKey($candidate->id)->lockForUpdate()->first(['id']);
+
+                return !RideDriverLog::where('driver_id', $candidate->id)
+                    ->where('action', 'sent')
+                    ->where('updated_at', '>', now()->subSeconds(self::timeoutSeconds()))
+                    ->whereIn('ride_id', self::openJobs()->select('id'))
+                    ->lockForUpdate()
+                    ->first(['id']);
+            });
+            if (!$rider) {
+                return null;
+            }
+
+            $offer = RideDriverLog::create([
+                'ride_id' => $ride->id,
+                'driver_id' => $rider->id,
+                'action' => 'sent',
+                'round' => $ride->offer_round,
+                'note' => "Offered (round {$ride->offer_round})",
+            ]);
+            DB::afterCommit(function () use ($offer) {
+                try {
+                    broadcast(new \App\Events\FoodDeliveryOffered($offer));
+                } catch (\Throwable $e) {
+                    Log::error('Food delivery offer broadcast failed', ['ride_id' => $offer->ride_id, 'error' => $e->getMessage()]);
+                }
+            });
+
+            return $offer;
+        }, 3);
+    }
+
+    public static function trigger(?int $rideId): void
+    {
+        try {
+            self::dispatch($rideId);
+        } catch (\Throwable $e) {
+            Log::error('Food delivery dispatch failed', ['ride_id' => $rideId, 'error' => $e->getMessage()]);
+        }
     }
 
     /**
@@ -139,17 +170,15 @@ class FoodDispatchService
     }
 
     /**
-     * Every-minute safety net: finish rounds where nobody nearby is left to
-     * try (e.g. the last rider went offline), so admins still get alerted.
+     * Advance expired offers and dispatch to riders who became available
+     * after an order was accepted.
      */
     public static function sweep(): int
     {
         $ended = 0;
         foreach (self::openJobs()->get() as $ride) {
-            $state = self::state($ride);
-            if (!$state['active'] && $state['pool']->isEmpty() && $state['tried']->isNotEmpty() && self::endRound($ride)) {
-                $ended++;
-            }
+            self::trigger($ride->id);
+            $ended += (int) ($ride->fresh()?->offer_round > $ride->offer_round);
         }
         return $ended;
     }
@@ -160,9 +189,9 @@ class FoodDispatchService
             ->where('status', 'requested')
             ->where('offer_round', '<=', self::maxRounds())
             ->where('requested_at', '>=', now()->subMinutes(self::MAX_AGE_MINUTES))
-            ->whereIn('id', RestaurantOrder::whereIn('status', self::ORDER_STATUSES)->whereNotNull('ride_id')->select('ride_id'))
+            ->whereIn('rides.id', RestaurantOrder::whereIn('status', self::ORDER_STATUSES)->whereNotNull('ride_id')->select('ride_id'))
             // A rider has already taken it (the customer side may still be confirming).
-            ->whereNotIn('id', RideOffer::where('status', 'accepted')->select('ride_id'));
+            ->whereNotIn('rides.id', RideOffer::where('status', 'accepted')->select('ride_id'));
     }
 
     /** @return array{active: ?RideDriverLog, tried: Collection, pool: Collection} */
@@ -176,8 +205,8 @@ class FoodDispatchService
         $busy = self::busyRiderIds();
 
         $pool = User::role('rider')
-            ->where('online_status', '!=', 'offline')
-            ->where('last_job_poll_at', '>=', now()->subSeconds(self::ACTIVE_SECONDS))
+            ->acceptingJobs()
+            ->where('last_location_at', '>=', now()->subSeconds(self::ACTIVE_SECONDS))
             ->whereNotNull('lat')->whereNotNull('lang')
             ->whereNotIn('id', $tried)
             ->whereHas('driverVehicle', fn ($q) => $q->where('vehicle_type_id', $ride->vehicle_type_id))

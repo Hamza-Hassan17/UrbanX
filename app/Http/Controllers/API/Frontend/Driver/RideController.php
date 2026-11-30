@@ -13,7 +13,6 @@ use App\Models\RideOffer;
 use App\Models\User;
 use App\Models\VehicleType;
 use App\Services\FareBreakdownService;
-use App\Services\FirebaseService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,13 +22,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class RideController extends Controller
 {
-    protected $firebase;
-
-    public function __construct(FirebaseService $firebase)
-    {
-        $this->firebase = $firebase->getDatabase();
-    }
-
     // public function getLatestRides(Request $request)
     // {
     //     try {

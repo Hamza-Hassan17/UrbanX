@@ -391,11 +391,8 @@
         document.addEventListener('DOMContentLoaded', function() {
             initMap();
 
-            // Live trace refresh -- separate interval since this hits the
-            // active-rides/deliveries query on every tick; 8s keeps that cost
-            // reasonable without the map feeling stale.
             fetchLiveTrackingData();
-            setInterval(fetchLiveTrackingData, 8000);
+            window.watchDispatchDashboard(['jobs', 'presence', 'location'], fetchLiveTrackingData);
         });
     </script>
 @endsection

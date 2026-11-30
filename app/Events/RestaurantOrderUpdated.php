@@ -38,7 +38,10 @@ class RestaurantOrderUpdated implements ShouldBroadcastNow
 
     public function broadcastOn()
     {
-        return new PrivateChannel('restaurant-order.' . $this->order->id);
+        return [
+            new PrivateChannel('restaurant-order.' . $this->order->id),
+            new PrivateChannel('restaurant-orders.' . $this->order->restaurant_id),
+        ];
     }
 
     public function broadcastAs()
