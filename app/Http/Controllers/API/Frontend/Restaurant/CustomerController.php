@@ -716,14 +716,19 @@ class CustomerController extends Controller
             $multiplier = $busyHour ? (float) $busyHour->multiplier : 1.0;
             $isBoost = $multiplier > 1;
             $boostedFare = $totalFare * $multiplier;
+            $deliveryCharges = FareBreakdownService::foodDeliveryCustomerCharges(round($totalFare, 2));
+            $customerDeliveryTotal = round($totalFare + array_sum($deliveryCharges), 2);
 
             return response()->json([
                 'distance_actual_km' => round($distanceActualKm, 2),
                 'distance_charged_km' => $distanceChargedKm,
-                'total_fare'       => round($totalFare, 2),
+                'delivery_fee'     => round($totalFare, 2),
+                'total_fare'       => $customerDeliveryTotal,
+                ...$deliveryCharges,
+                'customer_delivery_total' => $customerDeliveryTotal,
                 'is_boost'         => $isBoost,
                 'boost_multiplier' => $multiplier,
-                'boosted_fare'     => round($boostedFare, 2),
+                'boosted_fare'     => round($boostedFare + array_sum($deliveryCharges), 2),
             ], Response::HTTP_OK);
 
         } catch (\Throwable $th) {
@@ -899,7 +904,6 @@ class CustomerController extends Controller
             $order->small_order_fee = $smallOrderFee;
             $order->tip_amount = $tip;
             $order->delivery_fee = $deliveryFee;
-            $order->total_price = round($subtotal - $discount + $cart->tax + $platformFee + $smallOrderFee + $tip + $deliveryFee, 2);
             $order->delivery_lat = $request->delivery_lat;
             $order->delivery_lang = $request->delivery_lang;
             $order->delivery_address = $request->delivery_address;
@@ -930,6 +934,7 @@ class CustomerController extends Controller
             $order->fare_breakdown = FareBreakdownService::buildOrderSnapshot([
                 'restaurant' => $restaurant,
                 'platform_fee' => $order->platform_fee,
+                'tax' => $order->tax,
                 'small_order_fee' => $order->small_order_fee,
                 'tip_amount' => $order->tip_amount,
                 'subtotal' => $order->subtotal,
@@ -939,6 +944,8 @@ class CustomerController extends Controller
                 'distance_charged_km' => $distanceChargedKm,
                 'delivery_fee' => $order->delivery_fee,
             ]);
+            $order->platform_fee = $order->fare_breakdown['platform_fee'];
+            $order->total_price = $order->fare_breakdown['total_payable_by_customer'];
 
             $order->save();
 

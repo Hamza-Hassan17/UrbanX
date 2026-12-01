@@ -98,6 +98,7 @@ class FoodOrderFlowService
                 $ride->fare_breakdown = FareBreakdownService::buildRideSnapshot([
                     'subtotal' => (float) $ride->total_fare,
                     'is_delivery' => true,
+                    'delivery_charges_paid_by' => $order->fare_breakdown['delivery_charges_paid_by'] ?? null,
                     'distance_actual_km' => $ride->distance_km,
                     'distance_charged_km' => $ride->distance_charged_km,
                 ]);

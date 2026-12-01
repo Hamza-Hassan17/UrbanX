@@ -483,6 +483,42 @@ class Batch3Test extends TestCase
 
     // ------------------------------------------------- Part 3: minimum order
 
+    public function test_customer_pays_food_delivery_platform_charges_and_rider_earns_the_full_fee(): void
+    {
+        SystemSetting::query()->update([
+            'food_first_km_fee' => 195, 'platform_share_amount' => 20, 'sst_percent' => 5,
+            'sst_ride_fare_percent' => 5, 'sst_ride_fare_method' => 'inclusive', 'eats_platform_fee' => 0,
+        ]);
+        $r = $this->makeRestaurant();
+        $customer = $this->makeUser('user');
+        $cartId = $this->addToCart($customer, $r, $r['plain'], 2)->assertOk()->json('cart_id');
+        $query = http_build_query([
+            'restaurant_id' => $r['restaurant']->id, 'delivery_lat' => '24.8650', 'delivery_lang' => '67.0050',
+        ]);
+        $this->getJson('/api/restaurant/customer/calculate-delivery-fare?' . $query)->assertOk()
+            ->assertJsonPath('delivery_fee', 195)
+            ->assertJsonPath('total_fare', 224.29)
+            ->assertJsonPath('delivery_platform_share', 20)
+            ->assertJsonPath('delivery_sst', 9.29)
+            ->assertJsonPath('customer_delivery_total', 224.29);
+        $orderId = $this->placeOrder($customer, $cartId)->assertOk()->json('order.id');
+        $order = RestaurantOrder::findOrFail($orderId);
+        $this->assertEquals(29.29, $order->platform_fee);
+        $this->assertEquals(round((float) $order->subtotal + (float) $order->tax + (float) $order->small_order_fee + 224.29, 2), $order->total_price);
+        $this->assertEquals($order->total_price, $order->fare_breakdown['total_payable_by_customer']);
+
+        $ride = Ride::findOrFail($order->ride_id);
+        $legacy = \App\Services\RiderDeliveryHistoryService::earning($ride, null);
+        $this->assertEquals(165.71, $legacy['net']);
+        $earning = \App\Services\RiderDeliveryHistoryService::earning($ride, $order);
+        $this->assertEquals(195, $earning['net']);
+        $this->assertEquals(0, $earning['platform_share']);
+        $this->assertEquals(0, $earning['tax']);
+
+        \App\Services\FoodOrderFlowService::delivered($order);
+        $this->assertEquals(195, \App\Services\RiderDeliveryHistoryService::earning($ride->fresh(), $order)['earned']);
+    }
+
     public function test_order_below_minimum_is_rejected_with_shortfall(): void
     {
         $r = $this->makeRestaurant(500);

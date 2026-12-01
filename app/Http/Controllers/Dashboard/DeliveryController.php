@@ -566,7 +566,6 @@ class DeliveryController extends Controller
             $order->tax = 0;
             $order->platform_fee = 0;
             $order->delivery_fee = $deliveryFee;
-            $order->total_price = round($orderAmount + $deliveryFee, 2);
             $order->delivery_lat = $request->dropoff_latitude;
             $order->delivery_lang = $request->dropoff_longitude;
             $order->delivery_address = $request->dropoff_address;
@@ -588,6 +587,8 @@ class DeliveryController extends Controller
                 'distance_charged_km' => $chargedKm,
                 'delivery_fee' => $deliveryFee,
             ]);
+            $order->platform_fee = $order->fare_breakdown['platform_fee'];
+            $order->total_price = $order->fare_breakdown['total_payable_by_customer'];
             $order->save();
 
             foreach ($pricedLines as [$menuItem, $quantity, $line]) {
@@ -651,11 +652,12 @@ class DeliveryController extends Controller
             'ride_id' => $ride->id,
             'order_id' => $order->id,
             'delivery_fee' => $deliveryFee,
+            'total_price' => (float) $order->total_price,
             'delivery_code' => $order->delivery_code,
             'message' => ($rider
                 ? "Order sent to {$restaurant->name}. Once they accept it, it goes to {$rider->name}."
                 : "Order sent to {$restaurant->name}. Once they accept it, it goes to riders near the restaurant.")
-                . " Collect Rs " . round($orderAmount + $deliveryFee) . ". Delivery code: {$order->delivery_code}",
+                . " Collect Rs " . number_format((float) $order->total_price, 2) . ". Delivery code: {$order->delivery_code}",
         ]);
     }
 
@@ -1082,10 +1084,15 @@ class DeliveryController extends Controller
             }
             if ($fee !== null && $fee !== (float) $order->delivery_fee) {
                 $order->delivery_fee = $fee;
-                $order->total_price = round((float) $order->subtotal - (float) $order->discount + (float) $order->tax + (float) $order->platform_fee + $fee, 2);
+                $order->total_price = round((float) $order->subtotal - (float) $order->discount + (float) $order->tax + (float) $order->platform_fee + (float) $order->small_order_fee + (float) $order->tip_amount + $fee, 2);
                 $breakdown = is_array($order->fare_breakdown) ? $order->fare_breakdown : (json_decode((string) $order->fare_breakdown, true) ?: null);
                 if (is_array($breakdown) && array_key_exists('delivery_fee', $breakdown)) {
                     $breakdown['delivery_fee'] = $fee;
+                    $breakdown['total_payable_by_customer'] = (float) $order->total_price;
+                    if (($breakdown['delivery_charges_paid_by'] ?? null) === 'customer') {
+                        $breakdown['rider_gross'] = $fee;
+                        $breakdown['rider_net'] = $fee;
+                    }
                     $order->fare_breakdown = $breakdown;
                 }
                 $ride->subtotal = $fee;

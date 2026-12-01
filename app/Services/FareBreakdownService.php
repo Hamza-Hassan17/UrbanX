@@ -153,6 +153,16 @@ class FareBreakdownService
      * separately from the food leg (restaurant payable), since they're
      * paid to two different parties.
      */
+    public static function foodDeliveryCustomerCharges(float $deliveryFee): array
+    {
+        $split = self::calculate($deliveryFee, null, self::platformShareAmount());
+
+        return [
+            'delivery_platform_share' => $deliveryFee > 0 ? $split['commission'] : 0.0,
+            'delivery_sst' => $deliveryFee > 0 ? round($split['sst_on_commission'] + $split['sst_on_ride_fare'], 2) : 0.0,
+        ];
+    }
+
     public static function buildOrderSnapshot(array $input): array
     {
         $subtotal = (float) $input['subtotal'];
@@ -177,7 +187,8 @@ class FareBreakdownService
         $restaurantFundedDiscount = $fundedBy === 'restaurant' ? $discount : 0;
         $restaurantPayable = round($subtotal - $commissionAmount - $restaurantSstAmount - $restaurantTaxAmount - $restaurantFundedDiscount, 2);
 
-        $riderBreakdown = self::calculate($deliveryFee, null, self::platformShareAmount());
+        $charges = self::foodDeliveryCustomerCharges($deliveryFee);
+        $platformFee = round((float) ($input['platform_fee'] ?? 0) + array_sum($charges), 2);
 
         return [
             'subtotal' => $subtotal,
@@ -186,10 +197,12 @@ class FareBreakdownService
             'distance_actual_km' => $input['distance_actual_km'] ?? null,
             'distance_charged_km' => $input['distance_charged_km'] ?? null,
             'delivery_fee' => $deliveryFee,
-            'platform_fee' => (float) ($input['platform_fee'] ?? 0),
+            'platform_fee' => $platformFee,
+            'delivery_charges_paid_by' => 'customer',
+            ...$charges,
             'small_order_fee' => (float) ($input['small_order_fee'] ?? 0),
             'tip_amount' => (float) ($input['tip_amount'] ?? 0),
-            'total_payable_by_customer' => round($subtotal - $discount + $deliveryFee + (float) ($input['platform_fee'] ?? 0) + (float) ($input['small_order_fee'] ?? 0) + (float) ($input['tip_amount'] ?? 0), 2),
+            'total_payable_by_customer' => round($subtotal - $discount + $deliveryFee + $platformFee + (float) ($input['tax'] ?? 0) + (float) ($input['small_order_fee'] ?? 0) + (float) ($input['tip_amount'] ?? 0), 2),
             'commission_rate' => $commissionRate,
             'commission_amount' => $commissionAmount,
             'restaurant_sst_rate' => $restaurantSstRate,
@@ -198,12 +211,12 @@ class FareBreakdownService
             'restaurant_tax_amount' => $restaurantTaxAmount,
             'restaurant_payable' => $restaurantPayable,
             'platform_share_flat_pkr' => self::platformShareAmount(),
-            'platform_share_amount' => $riderBreakdown['commission'],
+            'platform_share_amount' => $charges['delivery_platform_share'],
             'rider_gross' => $deliveryFee,
             'sst_rate' => self::sstRideFarePercent(),
-            'sst_method' => $riderBreakdown['sst_method'],
-            'sst_amount' => round($riderBreakdown['sst_on_commission'] + $riderBreakdown['sst_on_ride_fare'], 2),
-            'rider_net' => $riderBreakdown['driver_income'],
+            'sst_method' => self::sstRideFareMethod(),
+            'sst_amount' => $charges['delivery_sst'],
+            'rider_net' => $deliveryFee,
             'calculated_at' => now()->toDateTimeString(),
         ];
     }
@@ -223,6 +236,8 @@ class FareBreakdownService
             ? self::calculate($subtotal, null, self::platformShareAmount())
             : self::calculate($subtotal, self::commissionPercent());
 
+        $customerPaysDeliveryCharges = $isDelivery && ($input['delivery_charges_paid_by'] ?? null) === 'customer';
+
         return [
             'subtotal' => $subtotal,
             'distance_actual_km' => $input['distance_actual_km'] ?? null,
@@ -230,12 +245,12 @@ class FareBreakdownService
             'total_payable_by_customer' => $subtotal,
             'commission_rate' => $isDelivery ? null : self::commissionPercent(),
             'commission_flat_pkr' => $isDelivery ? self::platformShareAmount() : null,
-            'commission_amount' => $breakdown['commission'],
+            'commission_amount' => $customerPaysDeliveryCharges ? 0.0 : $breakdown['commission'],
             'rider_gross' => $subtotal,
             'sst_rate' => self::sstRideFarePercent(),
             'sst_method' => $breakdown['sst_method'],
-            'sst_amount' => round($breakdown['sst_on_commission'] + $breakdown['sst_on_ride_fare'], 2),
-            'rider_net' => $breakdown['driver_income'],
+            'sst_amount' => $customerPaysDeliveryCharges ? 0.0 : round($breakdown['sst_on_commission'] + $breakdown['sst_on_ride_fare'], 2),
+            'rider_net' => $customerPaysDeliveryCharges ? $subtotal : $breakdown['driver_income'],
             'calculated_at' => now()->toDateTimeString(),
         ];
     }

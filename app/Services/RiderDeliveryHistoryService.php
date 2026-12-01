@@ -27,7 +27,7 @@ class RiderDeliveryHistoryService
             ->whereIn('id', RestaurantOrder::whereNotNull('ride_id')->select('ride_id'));
     }
 
-    /** Rider's earning on one delivery: delivery fee minus platform share and SST. */
+    /** Rider earnings use the charge policy saved when the order was placed. */
     public static function earning(Ride $ride, ?RestaurantOrder $order): array
     {
         $fb = $ride->fare_breakdown;
@@ -35,6 +35,7 @@ class RiderDeliveryHistoryService
             $fb = FareBreakdownService::buildRideSnapshot([
                 'subtotal' => (float) $ride->total_fare,
                 'is_delivery' => true,
+                'delivery_charges_paid_by' => $order?->fare_breakdown['delivery_charges_paid_by'] ?? null,
             ]);
         }
 
@@ -146,6 +147,8 @@ class RiderDeliveryHistoryService
                 'discount' => round((float) $order->discount, 2),
                 'delivery_fee' => round((float) $order->delivery_fee, 2),
                 'platform_fee' => round((float) $order->platform_fee, 2),
+                'delivery_platform_share' => round((float) ($order->fare_breakdown['delivery_platform_share'] ?? 0), 2),
+                'delivery_sst' => round((float) ($order->fare_breakdown['delivery_sst'] ?? 0), 2),
                 'small_order_fee' => round((float) ($order->small_order_fee ?? 0), 2),
                 'tip' => round((float) ($order->tip_amount ?? 0), 2),
                 'total' => round((float) $order->total_price, 2),
