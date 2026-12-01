@@ -1913,7 +1913,7 @@
             const isCancelled = queue === 'cancelled';
             // A booked taxi ride can get a different driver until the trip starts.
             const isActiveSwap = queue === 'booked' && type === 'ride'
-                && ['requested', 'accepted', 'en_route', 'arrived'].includes(status) && CAN_REASSIGN_RIDE;
+                && ['requested', 'accepted', 'en_route', 'arrived', 'started'].includes(status) && CAN_REASSIGN_RIDE;
             const canAssignDriver = ((queue === 'dispatch' || isCancelled) && (type === 'ride' || type === 'delivery')) || isActiveSwap;
             const isDelivery = type === 'delivery';
             editAssignDriverSelect.value = '';
@@ -1923,18 +1923,18 @@
             if (canAssignDriver) {
                 editAssignDriverField.style.display = '';
                 editAssignDriverHint.textContent = isActiveSwap
-                    ? `Currently with ${driverName || 'a driver'}. Pick a different driver to take over this ride; the current driver is told it was taken back.`
+                    ? `Currently with ${driverName || 'a driver'}. ${status === 'started' ? 'Select the customer’s current pickup location above, then choose a driver or Nearest available driver.' : 'Choose a driver or Nearest available driver.'}`
                     : isCancelled
                     ? 'Reassigning will relaunch this cancelled ride and notify the previous driver it was taken back to base.'
                     : (isDelivery
                         ? 'Only delivery-capable drivers are listed for a delivery job.'
                         : 'Only available for unclaimed rides/jobs.');
                 editAssignEtaField.style.display = isDelivery ? '' : 'none';
-                editAssignDriverSelect.innerHTML = '<option value="">-- Leave unassigned --</option>' +
-                    drivers
-                        .filter(d => d.status === 'available' && (!isDelivery || d.is_delivery))
-                        .map(d => `<option value="${d.id}">${d.name} (#${d.id}) - ${d.vehicle}</option>`)
-                        .join('');
+                editAssignDriverSelect.replaceChildren(new Option(isActiveSwap ? 'Keep current driver' : 'Leave unassigned', ''));
+                if (isActiveSwap) editAssignDriverSelect.add(new Option('Nearest available driver', 'nearest'));
+                drivers
+                    .filter(d => d.status === 'available' && Boolean(d.is_delivery) === isDelivery)
+                    .forEach(d => editAssignDriverSelect.add(new Option(`${d.name} (#${d.id}) - ${d.vehicle}`, d.id)));
             } else {
                 editAssignDriverField.style.display = 'none';
                 editAssignEtaField.style.display = 'none';
@@ -2051,7 +2051,11 @@
                     payload.dropoff_longitude = editDropoffCoords[1].toString();
                 }
                 if (editAssignDriverField.style.display !== 'none' && editAssignDriverSelect.value) {
-                    payload.driver_id = editAssignDriverSelect.value;
+                    if (editAssignDriverSelect.value === 'nearest') {
+                        payload.assign_nearest = true;
+                    } else {
+                        payload.driver_id = editAssignDriverSelect.value;
+                    }
                     const reasonField = document.getElementById('edit_reassign_reason_field');
                     if (reasonField.style.display !== 'none') {
                         const reason = document.getElementById('edit_reassign_reason').value.trim();

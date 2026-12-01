@@ -83,6 +83,11 @@ class User  extends Authenticatable implements MustVerifyEmail
         });
     }
 
+    public function canUseStaffChat(): bool
+    {
+        return $this->hasAnyRole(['super-admin', 'admin', 'operator', 'manager', 'dispatcher', 'finance']);
+    }
+
     public function isOffline(): bool
     {
         return $this->online_status === 'offline';

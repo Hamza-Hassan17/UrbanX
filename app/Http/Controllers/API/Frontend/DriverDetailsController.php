@@ -113,8 +113,8 @@ class DriverDetailsController extends Controller
     }
 
     /**
-     * Delivery riders (Rider app, bikes only) have a shorter KYC than taxi
-     * drivers: licence optional, 1 vehicle photo, no video, plate required.
+     * Delivery riders (Rider app, bikes only) have shorter vehicle KYC than
+     * taxi drivers: 1 vehicle photo, no video, plate required.
      */
     private function isRider($user): bool
     {
@@ -719,7 +719,7 @@ class DriverDetailsController extends Controller
             if (!$user->driverCnic || !$user->driverCnic->front_picture || !$user->driverCnic->back_picture) {
                 $missing[] = 'cnic';
             }
-            if (!$isRider && (!$user->driverLicense || !$user->driverLicense->front_picture || !$user->driverLicense->back_picture)) {
+            if (!$user->driverLicense || blank($user->driverLicense->license_number) || !$user->driverLicense->front_picture || !$user->driverLicense->back_picture) {
                 $missing[] = 'license';
             }
             if (!$user->driverSelfie || !$user->driverSelfie->picture) {

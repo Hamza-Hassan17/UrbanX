@@ -18,9 +18,25 @@ use Illuminate\Support\Facades\Validator;
 
 class RideController extends Controller
 {
-    /** A taxi ride's driver can be swapped until the trip starts. */
     // 'requested' with a driver = admin-assigned, driver hasn't moved yet.
-    private const REASSIGNABLE_TAXI_STATUSES = ['requested', 'accepted', 'en_route', 'arrived'];
+    private const REASSIGNABLE_TAXI_STATUSES = ['requested', 'accepted', 'en_route', 'arrived', 'started'];
+
+    private function nearestReplacement(Ride $ride): ?User
+    {
+        return User::role('driver')->acceptingJobs()
+            ->where('driver_status', 'available')
+            ->where('id', '<>', $ride->driver_id)
+            ->whereNotIn('id', \App\Services\FoodDispatchService::busyRiderIds())
+            ->whereNotNull('lat')->whereNotNull('lang')
+            ->where('last_location_at', '>=', now()->subMinutes(10))
+            ->whereHas('driverVehicle', fn ($vehicle) => $vehicle->where('vehicle_type_id', $ride->vehicle_type_id))
+            ->when(\App\Services\DispatchSettingsService::driverVerificationEnabled(),
+                fn ($drivers) => $drivers->whereHas('driverVerification', fn ($verification) => $verification->where('status', 'approved')))
+            ->get()
+            ->sortBy(fn (User $driver) => \App\Services\OfferDispatchService::haversineKm(
+                (float) $ride->pickup_latitude, (float) $ride->pickup_longitude, (float) $driver->lat, (float) $driver->lang
+            ))->first(fn (User $driver) => !\App\Services\TaxiBalanceService::isOverLimit($driver->id));
+    }
 
     /** Null if $driverId may take over this taxi ride, else why not. */
     private function taxiReassignProblem(Ride $ride, int $driverId): ?string
@@ -183,7 +199,7 @@ class RideController extends Controller
         // AuthorizationException surfaces as a real 403 instead of getting
         // caught by the generic \Throwable handler further down and masked
         // as "Something went wrong".
-        if ($request->filled('driver_id')) {
+        if ($request->filled('driver_id') || $request->boolean('assign_nearest')) {
             $this->authorize('assign ride');
 
             // Reassigning a CANCELLED ride's driver (Live Ops Task 6) is a
@@ -212,6 +228,7 @@ class RideController extends Controller
             'dropoff_latitude' => 'nullable|string',
             'dropoff_longitude' => 'nullable|string',
             'driver_id' => 'nullable|exists:users,id',
+            'assign_nearest' => 'sometimes|boolean',
             'eta_minutes' => 'nullable|integer|min:0',
             'total_fare' => 'nullable|numeric|min:0',
             'reassign_reason' => 'nullable|string|max:500',
@@ -230,7 +247,7 @@ class RideController extends Controller
         try {
             DB::beginTransaction();
 
-            $ride = Ride::findOrFail($id);
+            $ride = Ride::lockForUpdate()->findOrFail($id);
             $ride->status = $request->status;
 
             // Super admin can also correct pickup/dropoff on a dispatch/booked ride.
@@ -253,6 +270,21 @@ class RideController extends Controller
             $assignedRestaurantOrder = null;
             $bumpedDriver = null;
             $swapLog = null;
+            if ($request->boolean('assign_nearest')) {
+                $valid = auth()->user()->can('reassign ride') && $ride->ride_type === 'ride' && $ride->driver_id
+                    && in_array($ride->getOriginal('status'), self::REASSIGNABLE_TAXI_STATUSES, true)
+                    && (!$request->filled('driver_id'))
+                    && is_numeric($ride->pickup_latitude) && abs((float) $ride->pickup_latitude) <= 90
+                    && is_numeric($ride->pickup_longitude) && abs((float) $ride->pickup_longitude) <= 180
+                    && ($ride->getOriginal('status') !== 'started' || ($request->filled('pickup_latitude') && $request->filled('pickup_longitude')));
+                $nearest = $valid ? $this->nearestReplacement($ride) : null;
+                if (!$nearest) {
+                    DB::rollBack();
+                    $message = $valid ? 'No eligible driver has a recent location.' : 'Select the customer’s current pickup location and try again.';
+                    return $wantsJson ? response()->json(['message' => $message], auth()->user()->can('reassign ride') ? 422 : 403) : back()->with('error', $message);
+                }
+                $request->merge(['driver_id' => $nearest->id]);
+            }
             if ($request->filled('driver_id')) {
                 // Reassigning a cancelled ride to a different driver (Live Ops
                 // Task 6) is the one case where an existing driver_id is
@@ -263,7 +295,6 @@ class RideController extends Controller
                 // getOriginal(), not the live attribute -- $ride->status was
                 // already overwritten to the new status above.
                 $wasCancelled = $ride->getOriginal('status') === 'cancelled';
-                // Taxi ride the driver hasn't started yet: admin may swap the driver.
                 $isActiveSwap = $ride->ride_type === 'ride'
                     && $ride->driver_id
                     && (int) $ride->driver_id !== (int) $request->driver_id
@@ -276,6 +307,15 @@ class RideController extends Controller
                             ? response()->json(['message' => 'You are not allowed to reassign rides.'], 403)
                             : redirect()->back()->with('error', 'You are not allowed to reassign rides.');
                     }
+                    if ($ride->getOriginal('status') === 'started'
+                        && (!$request->filled('pickup_latitude') || !$request->filled('pickup_longitude')
+                            || !is_numeric($ride->pickup_latitude) || abs((float) $ride->pickup_latitude) > 90
+                            || !is_numeric($ride->pickup_longitude) || abs((float) $ride->pickup_longitude) > 180)) {
+                        DB::rollBack();
+                        $message = 'Select the customer’s current pickup location before reassigning a started ride.';
+                        return $wantsJson ? response()->json(['message' => $message], 422) : back()->with('error', $message);
+                    }
+                    User::whereKey($request->driver_id)->lockForUpdate()->first();
                     $problem = $this->taxiReassignProblem($ride, (int) $request->driver_id);
                     if ($problem) {
                         DB::rollBack();
@@ -300,6 +340,8 @@ class RideController extends Controller
                     // still has to drive to the pickup).
                     $restart = $ride->getOriginal('status') === 'requested' ? 'requested' : 'accepted';
                     $ride->status = $restart;
+                    $ride->arrived_at = null;
+                    $ride->started_at = null;
                     $request->merge(['status' => $restart]);
                 } elseif ($ride->driver_id && !$wasCancelled) {
                     DB::rollBack();
@@ -367,6 +409,13 @@ class RideController extends Controller
             }
 
             if ($bumpedDriver) {
+                DB::afterCommit(function () use ($ride, $bumpedDriver) {
+                    try {
+                        broadcast(new \App\Events\RideNoLongerAvailable($ride->id, $bumpedDriver->id));
+                    } catch (\Throwable $e) {
+                        Log::warning('Ride reassignment broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                    }
+                });
                 app('notificationService')->notifyUsers(
                     [$bumpedDriver],
                     'Ride Reassigned',
@@ -378,14 +427,13 @@ class RideController extends Controller
             }
 
             if ($assignedDriver && $ride->ride_type === 'ride') {
-                // Drivers discover new rides via getLatestRides() polling MySQL
-                // directly, not via this broadcast -- this is purely a "current
-                // state" push for the passenger watching their own ride.
-                try {
-                    broadcast(new \App\Events\RideStatusUpdated($ride));
-                } catch (\Throwable $e) {
-                    Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                }
+                DB::afterCommit(function () use ($ride) {
+                    try {
+                        broadcast(new \App\Events\RideStatusUpdated($ride));
+                    } catch (\Throwable $e) {
+                        Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                    }
+                });
 
                 app('notificationService')->notifyUsers(
                     [$assignedDriver],

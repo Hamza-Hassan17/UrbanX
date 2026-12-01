@@ -152,6 +152,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Admin Dashboard Authentication Routes
         Route::prefix('dashboard')->name('dashboard.')->group(function () {
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+            Route::get('staff-chat', [\App\Http\Controllers\Dashboard\StaffChatController::class, 'index'])->name('staff-chat.index');
+            Route::get('staff-chat/messages', [\App\Http\Controllers\Dashboard\StaffChatController::class, 'messages'])->name('staff-chat.messages');
+            Route::post('staff-chat/messages', [\App\Http\Controllers\Dashboard\StaffChatController::class, 'store'])->name('staff-chat.store');
 
             Route::resource('user', UserController::class);
             Route::resource('archived-user', ArchivedUserController::class);

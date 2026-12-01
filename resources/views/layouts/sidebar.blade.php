@@ -43,6 +43,14 @@
     @endif
 
     <ul class="menu-inner py-1">
+        @if (auth()->user()?->canUseStaffChat())
+            <li class="menu-item {{ request()->routeIs('dashboard.staff-chat.*') ? 'active' : '' }}">
+                <a href="{{ route('dashboard.staff-chat.index') }}" class="menu-link" style="color: #fff;">
+                    <i class="menu-icon tf-icons ti ti-messages"></i>
+                    <div>{{ __('Staff Chat') }}</div>
+                </a>
+            </li>
+        @endif
         {{--
             Grouped by function per UrbanX_Sidebar_Spec.pdf (+ addendum superseding
             the Riders/Customers naming), not by controller. Restaurant Owners and

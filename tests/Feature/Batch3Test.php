@@ -713,6 +713,69 @@ class Batch3Test extends TestCase
         $this->actingAs($this->makeUser('user'))->postJson('/broadcasting/auth', $payload)->assertForbidden();
     }
 
+    public function test_kyc_requires_a_license_for_both_driver_roles(): void
+    {
+        foreach (['driver', 'rider'] as $role) {
+            Sanctum::actingAs($this->makeUser($role), ['*']);
+            $response = $this->postJson('/api/driver/verification/submit')->assertStatus(400);
+            $this->assertContains('license', $response->json('missing'));
+        }
+    }
+
+    public function test_nearest_mid_trip_reassignment_uses_the_new_pickup_and_keeps_the_fare(): void
+    {
+        $type = $this->vehicleType(false);
+        $current = $this->makeDriver($type);
+        $alternate = $this->makeDriver($type, ['lang' => '10.001', 'last_location_at' => now()]);
+        $replacement = $this->makeDriver($type, ['lat' => '11.001', 'lang' => '11', 'last_location_at' => now()]);
+        $this->makeDriver($type, ['lat' => '11', 'lang' => '11', 'last_location_at' => now()->subHour()]);
+        $ride = $this->makeRide($type, $this->makeUser('user'), [
+            'driver_id' => $current->id, 'status' => 'started', 'started_at' => now()->subMinute(),
+        ]);
+        $staff = $this->makeAdmin(['rides'], ['update ride', 'assign ride', 'reassign ride']);
+        $this->actingAs($staff);
+        $payload = ['ride_id' => $ride->id, 'status' => 'started', 'assign_nearest' => true];
+        $url = route('dashboard.rides.update', $ride->id);
+        $this->putJson($url, $payload)->assertUnprocessable();
+        $this->putJson($url, $payload + ['pickup_latitude' => '11', 'pickup_longitude' => '11'])->assertOk();
+        $ride->refresh();
+        $this->assertEquals($replacement->id, $ride->driver_id);
+        $this->assertSame('accepted', $ride->status);
+        $this->assertNull($ride->started_at);
+        $this->assertEquals(11, $ride->pickup_latitude);
+        $this->assertEquals(300, $ride->total_fare);
+
+        $ride->update(['status' => 'started']);
+        $this->putJson($url, [
+            'ride_id' => $ride->id, 'status' => 'started', 'driver_id' => $alternate->id,
+            'pickup_latitude' => '11', 'pickup_longitude' => '11',
+        ])->assertOk();
+        $this->assertEquals($alternate->id, $ride->fresh()->driver_id);
+    }
+
+    public function test_staff_chat_persists_and_broadcasts_messages_only_for_staff(): void
+    {
+        $event = \App\Events\StaffChatMessageSent::class;
+        \Illuminate\Support\Facades\Event::fake([$event]);
+        $url = route('dashboard.staff-chat.messages');
+        $operator = $this->makeUser('operator');
+        $finance = $this->makeUser('finance');
+        UserWorkspace::create(['user_id' => $operator->id, 'workspace' => 'rides']);
+        UserWorkspace::create(['user_id' => $finance->id, 'workspace' => 'platform']);
+        $message = $this->actingAs($operator)->postJson($url, ['message' => 'Dispatch handoff'])->assertCreated()
+            ->assertJsonPath('message.sender_name', $operator->name)->json('message');
+        \Illuminate\Support\Facades\Event::assertDispatched($event, fn ($sent) =>
+            $sent->broadcastOn()->name === 'private-staff-chat' && $sent->broadcastWith()['id'] === $message['id']
+        );
+        $this->actingAs($finance)->getJson($url)->assertOk()->assertJsonFragment($message);
+        $this->getJson($url . '?after=' . ($message['id'] - 1))->assertOk()->assertJsonFragment($message);
+        $this->get(route('dashboard.staff-chat.index'))->assertOk()->assertSee('Staff Chat');
+        $driver = $this->makeUser('driver');
+        UserWorkspace::create(['user_id' => $driver->id, 'workspace' => 'rides']);
+        $this->actingAs($driver)->getJson($url)->assertForbidden();
+        $this->postJson($url, ['message' => 'Blocked'])->assertForbidden();
+    }
+
     // ------------------------------------------------- Part 4: online/offline
 
     public function test_go_online_offline_and_offline_driver_gets_no_jobs(): void

@@ -136,6 +136,8 @@ Broadcast::channel('dispatch-dashboard', function ($user) {
     return $user->canAny(['view custom rides', 'view delivery', 'view live tracking']);
 });
 
+Broadcast::channel('staff-chat', fn ($user) => $user->canUseStaffChat());
+
 /**
  * One driver's support thread -- the driver who opened it, plus anyone with
  * permission to handle support requests. Unlike ride.{id}'s three-way split,
