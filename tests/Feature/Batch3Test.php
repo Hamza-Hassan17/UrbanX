@@ -576,6 +576,32 @@ class Batch3Test extends TestCase
         $this->assertSame($cover, $r['restaurant']->fresh()->cover_image);
     }
 
+    public function test_new_order_reaches_partner_channel_after_commit_and_before_push(): void
+    {
+        $r = $this->makeRestaurant();
+        $customer = $this->makeUser('user');
+        $cartId = $this->addToCart($customer, $r, $r['plain'], 1)->assertOk()->json('cart_id');
+        $level = \Illuminate\Support\Facades\DB::transactionLevel();
+        $broadcasts = [];
+
+        \Illuminate\Support\Facades\Event::listen(\App\Events\RestaurantOrderUpdated::class, function ($event) use (&$broadcasts) {
+            $broadcasts[] = [
+                'id' => $event->order->id,
+                'level' => \Illuminate\Support\Facades\DB::transactionLevel(),
+                'channels' => array_map(fn ($channel) => $channel->name, $event->broadcastOn()),
+                'pushes' => array_column($this->pushes, 'title'),
+            ];
+        });
+
+        $id = $this->placeOrder($customer, $cartId)->assertOk()->json('order.id');
+        $this->assertCount(1, $broadcasts);
+        $this->assertSame($id, $broadcasts[0]['id']);
+        $this->assertSame($level, $broadcasts[0]['level']);
+        $this->assertContains('private-restaurant-orders.' . $r['restaurant']->id, $broadcasts[0]['channels']);
+        $this->assertNotContains('New order', $broadcasts[0]['pushes']);
+        $this->assertContains('New order', array_column($this->pushes, 'title'));
+    }
+
     public function test_partner_order_inbox_broadcasts_and_is_private_to_the_restaurant_owner(): void
     {
         $r = $this->makeRestaurant();

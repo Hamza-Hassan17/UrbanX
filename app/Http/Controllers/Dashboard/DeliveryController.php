@@ -633,7 +633,7 @@ class DeliveryController extends Controller
             return response()->json(['message' => 'Something went wrong!'], 500);
         }
 
-        \App\Services\FoodOrderFlowService::notifyRestaurant($order, 'New order', "New order #{$order->order_number} - Rs. " . number_format((float) $order->total_price, 2) . ". Please accept it.");
+        \App\Services\FoodOrderFlowService::announceNewOrder($order);
         try {
             broadcast(new \App\Events\RideStatusUpdated($ride));
         } catch (\Throwable $e) {

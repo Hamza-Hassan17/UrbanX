@@ -992,17 +992,7 @@ class CustomerController extends Controller
 
             DB::commit();
 
-            \App\Services\FoodOrderFlowService::notifyRestaurant($order, 'New order', "New order #{$order->order_number} - Rs. " . number_format((float) $order->total_price, 2) . ". Please accept it.");
-
-            // Notify restaurant app in real time. A broadcast failure (e.g. the
-            // websocket server being down) must never fail an order that already
-            // saved successfully -- log and move on, same as Firebase's old
-            // fire-and-forget behavior here.
-            try {
-                broadcast(new \App\Events\RestaurantOrderUpdated($order));
-            } catch (\Throwable $e) {
-                Log::error('RestaurantOrderUpdated broadcast failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
-            }
+            \App\Services\FoodOrderFlowService::announceNewOrder($order);
 
             return response()->json([
                 'message' => 'Order placed successfully!',

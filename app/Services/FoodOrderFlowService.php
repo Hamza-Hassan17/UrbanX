@@ -115,6 +115,16 @@ class FoodOrderFlowService
         self::push(User::find($order->customer_id), $title, $message, 'restaurant_orders', $order->id, 'order_details');
     }
 
+    public static function announceNewOrder(RestaurantOrder $order): void
+    {
+        self::broadcast($order);
+        self::notifyRestaurant(
+            $order,
+            'New order',
+            "New order #{$order->order_number} - Rs. " . number_format((float) $order->total_price, 2) . '. Please accept it.'
+        );
+    }
+
     public static function notifyRestaurant(RestaurantOrder $order, string $title, string $message): void
     {
         $ownerId = Restaurant::whereKey($order->restaurant_id)->value('user_id');
