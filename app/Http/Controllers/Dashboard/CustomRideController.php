@@ -485,10 +485,7 @@ class CustomRideController extends Controller
             if($request->driver_id_input){
                 $ride = new Ride();
                 $ride->passenger_id = $passenger->id;
-                // Pre-lock this ride to the driver the admin picked, but keep it in the
-                // same 'requested' state normal rides use so it flows through the exact
-                // discovery pipeline (Firebase ride_requests node + /driver/get-rides)
-                // that the driver app already listens to for incoming ride requests.
+                // Keep the assignment requested so get-rides exposes it to the selected driver.
                 $ride->driver_id = $request->driver_id_input;
                 $ride->vehicle_type_id = $request->vehicle_type_id;
                 $ride->promo_code_id = $request->promo_code_id;
@@ -507,20 +504,6 @@ class CustomRideController extends Controller
                 $ride->created_by = auth()->id();
                 $ride->save();
 
-                try {
-                    broadcast(new \App\Events\RideStatusUpdated($ride));
-                } catch (\Throwable $e) {
-                    Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                }
-
-                app('notificationService')->notifyUsers(
-                    [$driver],
-                    'New Ride Assigned',
-                    'You have been assigned a new ride by the admin.',
-                    'rides',
-                    $ride->id,
-                    'ride_details'
-                );
             }else {
                 $ride = new Ride();
                 $ride->passenger_id = $passenger->id;
@@ -545,6 +528,28 @@ class CustomRideController extends Controller
 
 
             DB::commit();
+
+            if ($ride->driver_id) {
+                try {
+                    broadcast(new \App\Events\RideStatusUpdated($ride));
+                } catch (\Throwable $e) {
+                    Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                }
+
+                try {
+                    app('notificationService')->notifyUsers(
+                        [$driver],
+                        'New Ride Assigned',
+                        'You have been assigned a new ride by the admin.',
+                        'rides',
+                        $ride->id,
+                        'ride_details'
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('Manual ride assignment push failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                }
+            }
+
             return response()->json([
                 'ride_id' => $ride->id,
                 'message' => 'Custom Ride requested successfully!',

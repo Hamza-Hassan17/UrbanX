@@ -810,6 +810,35 @@ class Batch3Test extends TestCase
         $this->assertNull($ride->fresh()->driver_id);
     }
 
+    public function test_manual_taxi_assignment_broadcasts_only_after_the_ride_is_saved(): void
+    {
+        $type = $this->vehicleType(false);
+        $driver = $this->makeDriver($type);
+        $customer = $this->makeUser('user');
+        $staff = $this->makeAdmin(['rides'], ['assign ride']);
+        $level = \Illuminate\Support\Facades\DB::transactionLevel();
+        $broadcasts = [];
+        \Illuminate\Support\Facades\Event::listen(\App\Events\RideStatusUpdated::class, function ($event) use (&$broadcasts) {
+            $broadcasts[] = [
+                \Illuminate\Support\Facades\DB::transactionLevel(),
+                $event->ride->id,
+                array_map(fn ($channel) => $channel->name, $event->broadcastOn()),
+            ];
+        });
+
+        $rideId = $this->actingAs($staff)->postJson(route('dashboard.custom-rides.store'), [
+            'vehicle_type_id' => $type->id, 'driver_id' => $driver->id, 'driver_id_input' => $driver->id,
+            'pickup_latitude' => '10', 'pickup_longitude' => '10',
+            'dropoff_latitude' => '10.01', 'dropoff_longitude' => '10.01',
+            'distance_km' => '1', 'subtotal' => '300', 'discount_amount' => '0', 'total_fare' => '300',
+            'passenger_name' => $customer->name, 'passenger_phone' => $customer->phone,
+        ])->assertOk()->json('ride_id');
+
+        $this->assertSame([[$level, $rideId, ['private-ride.' . $rideId, 'private-driver.' . $driver->id]]], $broadcasts);
+        Sanctum::actingAs($driver, ['*']);
+        $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $rideId);
+    }
+
     // ------------------------------------------------- Part 4: online/offline
 
     public function test_go_online_offline_and_offline_driver_gets_no_jobs(): void
