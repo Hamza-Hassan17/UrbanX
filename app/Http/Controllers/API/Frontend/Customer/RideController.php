@@ -863,7 +863,7 @@ class RideController extends Controller
         }
     }
 
-    private function dismissOfferForNearbyDrivers(Ride $ride): void
+    private function dismissOfferForNearbyDrivers(Ride $ride, array $knownDriverIds): void
     {
         try {
             $radiusKm = 5;
@@ -889,11 +889,17 @@ class RideController extends Controller
                 ->havingRaw('distance <= ?', [$radiusKm])
                 ->pluck('driver_id');
 
-            foreach ($driverIds as $driverId) {
-                broadcast(new \App\Events\RideNoLongerAvailable($ride->id, (int) $driverId));
-            }
         } catch (\Throwable $e) {
             Log::error('RideNoLongerAvailable (cancel) broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+            $driverIds = collect();
+        }
+
+        foreach ($driverIds->merge($knownDriverIds)->map(fn ($id) => (int) $id)->filter()->unique() as $driverId) {
+            try {
+                broadcast(new \App\Events\RideNoLongerAvailable($ride->id, $driverId));
+            } catch (\Throwable $e) {
+                Log::error('Ride cancellation notification failed', ['ride_id' => $ride->id, 'driver_id' => $driverId, 'error' => $e->getMessage()]);
+            }
         }
     }
 
@@ -1021,19 +1027,23 @@ class RideController extends Controller
         DB::beginTransaction();
 
         try {
-            $rideOffer = RideOffer::lockForUpdate()
-                ->find($request->ride_offer_id);
+            $rideId = RideOffer::whereKey($request->ride_offer_id)->value('ride_id');
+            $ride = Ride::whereKey($rideId)->lockForUpdate()->first();
+            $rideOffer = RideOffer::whereKey($request->ride_offer_id)->lockForUpdate()->first();
 
-            if ($rideOffer->status !== 'pending') {
+            if (!$ride || (int) $ride->passenger_id !== (int) $request->user()->id) {
+                DB::rollBack();
+                return response()->json(['message' => 'You are not authorized to accept this offer.'], 403);
+            }
+            if (!$rideOffer || $rideOffer->status !== 'pending') {
+                DB::rollBack();
                 return response()->json([
                     'message' => 'Offer already processed'
                 ], 400);
             }
 
-            $ride = Ride::lockForUpdate()
-                ->find($rideOffer->ride_id);
-
             if ($ride->status !== 'requested') {
+                DB::rollBack();
                 return response()->json([
                     'message' => 'Ride already accepted'
                 ], 400);
@@ -1273,10 +1283,12 @@ class RideController extends Controller
             ], Response::HTTP_BAD_REQUEST);
         }
 
+        $transactionLevel = DB::transactionLevel();
+        DB::beginTransaction();
         try {
             $user = $request->user();
 
-            $ride = Ride::find($request->ride_id);
+            $ride = Ride::whereKey($request->ride_id)->lockForUpdate()->firstOrFail();
 
             // Batch 3 -- this check was commented out, letting any user cancel
             // any ride. Re-enabled with an int comparison (the strict !== on
@@ -1301,6 +1313,12 @@ class RideController extends Controller
             $ride->status_updated_by_role = 'passenger';
             $ride->save();
 
+            $offerDrivers = $ride->rideOffers()->whereIn('status', ['pending', 'accepted'])->pluck('driver_id')->all();
+            $ride->rideOffers()->where('status', 'pending')->update(['status' => 'rejected']);
+            DB::commit();
+
+            $this->dismissOfferForNearbyDrivers($ride, array_merge($offerDrivers, [$ride->driver_id]));
+
             try {
                 broadcast(new \App\Events\RideStatusUpdated($ride));
             } catch (\Throwable $e) {
@@ -1310,22 +1328,20 @@ class RideController extends Controller
             // Notify the driver if assigned
             if ($ride->driver_id) {
                 $driver = $ride->driver;
-                app('notificationService')->notifyUsers(
-                    [$driver],
-                    'Ride Cancelled',
-                    'The passenger has cancelled the ride.',
-                    'rides',
-                    $ride->id,
-                    'ride_details'
-                );
-            } else {
-                // No driver had accepted yet, but several nearby drivers may
-                // still be looking at this ride's offer popup (pushed via
-                // notifyNearbyDrivers() at request time) -- dismiss it for
-                // all of them the same way an accepted-by-someone-else offer
-                // does, using the same eligibility query so it reaches
-                // exactly whoever could have received the original offer.
-                $this->dismissOfferForNearbyDrivers($ride);
+                if ($driver) {
+                    try {
+                        app('notificationService')->notifyUsers(
+                            [$driver],
+                            'Ride Cancelled',
+                            'The passenger has cancelled the ride.',
+                            'rides',
+                            $ride->id,
+                            'ride_details'
+                        );
+                    } catch (\Throwable $e) {
+                        Log::warning('Ride cancellation push failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                    }
+                }
             }
 
             return response()->json([
@@ -1336,6 +1352,10 @@ class RideController extends Controller
             return response()->json([
                 'message' => 'Something went wrong!'
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        } finally {
+            if (DB::transactionLevel() > $transactionLevel) {
+                DB::rollBack();
+            }
         }
     }
 

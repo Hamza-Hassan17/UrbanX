@@ -433,8 +433,10 @@ class RideController extends Controller
             ], Response::HTTP_BAD_REQUEST);
         }
 
+        $transactionLevel = DB::transactionLevel();
+        DB::beginTransaction();
         try {
-            $ride = Ride::find($request->ride_id);
+            $ride = Ride::whereKey($request->ride_id)->lockForUpdate()->firstOrFail();
             if ($ride->status !== 'requested') {
                 return response()->json([
                     'message' => 'Ride is no longer available for offer.'
@@ -445,8 +447,6 @@ class RideController extends Controller
             // There is no passenger on the other end to accept a counter-offer, so accepting
             // here finalizes the ride immediately instead of creating a pending offer.
             if ($ride->driver_id && (int) $ride->driver_id === (int) auth()->id()) {
-                DB::beginTransaction();
-
                 $rideOffer = new RideOffer();
                 $rideOffer->ride_id = $ride->id;
                 $rideOffer->driver_id = auth()->id();
@@ -462,6 +462,7 @@ class RideController extends Controller
                 $ride->status = 'accepted';
                 $ride->accepted_at = now();
                 $ride->save();
+                DB::commit();
 
                 try {
                     broadcast(new \App\Events\RideStatusUpdated($ride));
@@ -475,8 +476,6 @@ class RideController extends Controller
                 } catch (\Throwable $e) {
                     Log::error('RideOffer broadcast failed', ['offer_id' => $rideOffer->id, 'error' => $e->getMessage()]);
                 }
-
-                DB::commit();
 
                 return response()->json([
                     'message' => 'Ride accepted successfully.',
@@ -505,6 +504,7 @@ class RideController extends Controller
                     'note'   => $request->note ?? 'Ride offer Pending by driver',
                 ]
             );
+            DB::commit();
 
             try {
                 broadcast(new \App\Events\RideOfferCreated($rideOffer));
@@ -532,6 +532,10 @@ class RideController extends Controller
             return response()->json([
                 'message' => 'Something went wrong!'
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        } finally {
+            if (DB::transactionLevel() > $transactionLevel) {
+                DB::rollBack();
+            }
         }
     }
 
@@ -1124,9 +1128,14 @@ class RideController extends Controller
             ], Response::HTTP_BAD_REQUEST);
         }
 
+        $transactionLevel = DB::transactionLevel();
+        DB::beginTransaction();
         try {
-            $ride = Ride::find($request->ride_id);
+            $ride = Ride::whereKey($request->ride_id)->lockForUpdate()->firstOrFail();
 
+            if (in_array($ride->status, ['cancelled', 'completed'], true)) {
+                return response()->json(['message' => 'Ride is no longer active.'], Response::HTTP_CONFLICT);
+            }
             if ($ride->driver_id && (int) $ride->driver_id !== (int) auth()->id()) {
                 return response()->json([
                     'message' => 'You are not assigned to this ride.'
@@ -1165,6 +1174,7 @@ class RideController extends Controller
                         $ride->delivery_code_locked = true;
                     }
                     $ride->save();
+                    DB::commit();
 
                     Log::warning('Parcel delivery code attempt failed', [
                         'ride_id' => $ride->id,
@@ -1295,6 +1305,7 @@ class RideController extends Controller
                 );
             }
 
+            DB::commit();
             $passenger = $ride->passenger;
             if ($request->status === 'en_route') {
                 $title = 'Driver En Route';
@@ -1349,6 +1360,10 @@ class RideController extends Controller
             return response()->json([
                 'message' => 'Something went wrong!'
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        } finally {
+            if (DB::transactionLevel() > $transactionLevel) {
+                DB::rollBack();
+            }
         }
     }
 
@@ -1549,7 +1564,12 @@ class RideController extends Controller
                         $ride->arrived_at = now();
                         $ride->status_updated_by = $driver->id;
                         $ride->status_updated_by_role = 'driver';
-                        $ride->save();
+                        $updated = Ride::whereKey($ride->id)->where('status', 'en_route')->where('driver_id', $driver->id)
+                            ->update($ride->getDirty());
+                        if (!$updated) {
+                            return response()->json(['message' => 'Ride is no longer active.'], Response::HTTP_CONFLICT);
+                        }
+                        \App\Events\DispatchDashboardChanged::publish('jobs');
 
                         app('notificationService')->notifyUsers(
                             [$ride->passenger],

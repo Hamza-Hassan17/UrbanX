@@ -776,6 +776,40 @@ class Batch3Test extends TestCase
         $this->postJson($url, ['message' => 'Blocked'])->assertForbidden();
     }
 
+    public function test_cancelled_ride_rejects_stale_driver_actions_and_dismisses_the_offer(): void
+    {
+        $event = \App\Events\RideNoLongerAvailable::class;
+        \Illuminate\Support\Facades\Event::fake([$event]);
+        $type = $this->vehicleType(false);
+        $customer = $this->makeUser('user');
+        $driver = $this->makeDriver($type, ['lat' => '11.0000']);
+        $ride = $this->makeRide($type, $customer);
+        $offer = RideOffer::create([
+            'ride_id' => $ride->id, 'driver_id' => $driver->id,
+            'proposed_price' => 300, 'eta_minutes' => 2, 'status' => 'pending',
+            'offered_at' => now(), 'expires_at' => now()->addMinute(),
+        ]);
+
+        Sanctum::actingAs($customer, ['*']);
+        $this->postJson('/api/customer/cancel-ride', ['ride_id' => $ride->id])->assertOk();
+        $this->assertSame('rejected', $offer->fresh()->status);
+        \Illuminate\Support\Facades\Event::assertDispatched($event, fn ($dismiss) =>
+            $dismiss->rideId === $ride->id && $dismiss->driverId === $driver->id
+        );
+        $this->postJson('/api/customer/accept-ride-offer', ['ride_offer_id' => $offer->id])->assertBadRequest();
+
+        Sanctum::actingAs($driver, ['*']);
+        $this->postJson('/api/driver/accept-ride', ['ride_id' => $ride->id])->assertBadRequest();
+        $this->postJson('/api/driver/offer-ride', [
+            'ride_id' => $ride->id, 'proposed_price' => 300, 'eta_minutes' => 2,
+        ])->assertBadRequest();
+        $this->postJson('/api/driver/update-ride-status', [
+            'ride_id' => $ride->id, 'status' => 'arrived',
+        ])->assertConflict();
+        $this->assertSame('cancelled', $ride->fresh()->status);
+        $this->assertNull($ride->fresh()->driver_id);
+    }
+
     // ------------------------------------------------- Part 4: online/offline
 
     public function test_go_online_offline_and_offline_driver_gets_no_jobs(): void
