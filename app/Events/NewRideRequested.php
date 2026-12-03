@@ -56,6 +56,7 @@ class NewRideRequested implements ShouldBroadcastNow
             'distance_km' => $this->ride->distance_km,
             'duration_minutes' => $this->ride->duration_minutes,
             'total_fare' => $this->ride->total_fare !== null ? (float) $this->ride->total_fare : null,
+            'customer_total_fare' => $this->ride->customer_total_fare,
             'requested_at' => $this->ride->requested_at?->toIso8601String(),
         ];
     }

@@ -30,12 +30,15 @@ class RiderDeliveryHistoryService
     /** Rider earnings use the charge policy saved when the order was placed. */
     public static function earning(Ride $ride, ?RestaurantOrder $order): array
     {
-        $fb = $ride->fare_breakdown;
+        $customerPays = ($order?->fare_breakdown['delivery_charges_paid_by'] ?? null) === 'customer';
+        $fb = $customerPays ? [
+            'rider_gross' => $order->delivery_fee,
+            'rider_net' => $order->delivery_fee,
+        ] : $ride->fare_breakdown;
         if (!$fb) {
             $fb = FareBreakdownService::buildRideSnapshot([
                 'subtotal' => (float) $ride->total_fare,
                 'is_delivery' => true,
-                'delivery_charges_paid_by' => $order?->fare_breakdown['delivery_charges_paid_by'] ?? null,
             ]);
         }
 

@@ -80,6 +80,38 @@ class RideFareServerSideTest extends TestCase
             ->assertJsonPath('is_boost', true);
     }
 
+    public function test_customer_pays_taxi_charges_and_cash_driver_keeps_full_earnings(): void
+    {
+        \App\Models\SystemSetting::query()->update([
+            'driver_commission_percent' => 10, 'sst_percent' => 5,
+            'sst_ride_fare_percent' => 5, 'sst_ride_fare_method' => 'inclusive',
+        ]);
+
+        $id = $this->request(['distance_km' => '1'])->assertOk()
+            ->assertJsonPath('total_fare', 200)
+            ->assertJsonPath('customer_platform_fee', 20)
+            ->assertJsonPath('customer_sst', 9.52)
+            ->assertJsonPath('customer_total_fare', 229.52)
+            ->json('ride_id');
+
+        $driver = User::factory()->create(['username' => 'cash_' . uniqid(), 'is_active' => 'active']);
+        $driver->forceFill(['terms_accepted_version_id' => TermsAndCondition::current()?->id])->save();
+        $driver->assignRole(Role::findOrCreate('driver', 'web'));
+        $ride = Ride::findOrFail($id);
+        \App\Models\SystemSetting::query()->update(['driver_commission_percent' => 40]);
+        $ride->update(['driver_id' => $driver->id, 'status' => 'started', 'total_fare' => 210]);
+        $this->assertEquals(241, $ride->fresh()->customer_total_fare);
+
+        Sanctum::actingAs($driver, ['*']);
+        $this->postJson('/api/driver/update-ride-status', ['ride_id' => $id, 'status' => 'completed'])
+            ->assertOk()->assertJsonPath('ride.customer_total_fare', 241);
+        $snapshot = $ride->fresh()->fare_breakdown;
+        $this->assertEquals(210, $snapshot['rider_net']);
+        $this->assertEquals(0, $snapshot['commission_amount']);
+        $this->assertEquals(0, $snapshot['sst_amount']);
+        $this->assertDatabaseHas('rider_cash_ledgers', ['rider_id' => $driver->id, 'reference_id' => $id, 'entry_type' => 'owed', 'amount' => 31]);
+    }
+
     public function test_valid_promo_discounts_and_invalid_one_is_dropped(): void
     {
         $promo = new PromoCode();

@@ -97,10 +97,10 @@ class FareBreakdownService
      * brief's shared SST rate. $commissionAmount is capped at $grossFare so
      * a flat fee never exceeds a very small delivery fee.
      */
-    public static function calculate(float $grossFare, ?float $commissionPercent = null, ?float $commissionAmount = null): array
+    public static function calculate(float $grossFare, ?float $commissionPercent = null, ?float $commissionAmount = null, ?array $rates = null): array
     {
-        $sstCommissionRate = self::sstCommissionPercent() / 100;
-        $sstRideFareRate = self::sstRideFarePercent() / 100;
+        $sstCommissionRate = ($rates['sst_commission'] ?? self::sstCommissionPercent()) / 100;
+        $sstRideFareRate = ($rates['sst_fare'] ?? self::sstRideFarePercent()) / 100;
 
         if ($commissionAmount !== null) {
             $commission = round(min($commissionAmount, $grossFare), 2);
@@ -111,7 +111,7 @@ class FareBreakdownService
         $sstOnCommission = round($commission * $sstCommissionRate, 2);
         $remaining = round($grossFare - $commission - $sstOnCommission, 2);
 
-        $sstMethod = self::sstRideFareMethod();
+        $sstMethod = $rates['sst_method'] ?? self::sstRideFareMethod();
         if ($sstMethod === 'exclusive') {
             // SST added on top of the share, as its own deduction.
             $sstOnRideFare = round($remaining * $sstRideFareRate, 2);
@@ -228,6 +228,32 @@ class FareBreakdownService
      * before then (wait penalty). $isDelivery picks platformShareAmount()
      * (a flat PKR cut) over the taxi-only commission_percent (a rate).
      */
+    public static function customerPaidTaxiFare(float $baseFare, ?array $rates = null): array
+    {
+        $rates ??= [
+            'commission' => self::commissionPercent(),
+            'sst_commission' => self::sstCommissionPercent(),
+            'sst_fare' => self::sstRideFarePercent(),
+            'sst_method' => self::sstRideFareMethod(),
+        ];
+        $split = self::calculate($baseFare, $rates['commission'], null, $rates);
+        $sst = round($split['sst_on_commission'] + $split['sst_on_ride_fare'], 2);
+
+        return [
+            'taxi_charge_rates' => $rates,
+            'subtotal' => $baseFare,
+            'rider_gross' => $baseFare,
+            'rider_net' => $baseFare,
+            'commission_amount' => 0.0,
+            'sst_amount' => 0.0,
+            'customer_platform_fee' => $split['commission'],
+            'customer_sst' => $sst,
+            'customer_sst_on_commission' => $split['sst_on_commission'],
+            'customer_sst_on_fare' => $split['sst_on_ride_fare'],
+            'total_payable_by_customer' => round($baseFare + $split['commission'] + $sst, 2),
+        ];
+    }
+
     public static function buildRideSnapshot(array $input): array
     {
         $subtotal = (float) $input['subtotal'];

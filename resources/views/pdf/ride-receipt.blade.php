@@ -155,6 +155,24 @@
 
     <div class="section-title">Fare Breakdown</div>
     <table class="amount">
+        @if (isset($ride->fare_breakdown['taxi_charge_rates']))
+        <tr>
+            <td>Base Ride Fare / Driver Earnings</td>
+            <td align="right">{{ \App\Helpers\Helper::formatCurrency($ride->total_fare) }}</td>
+        </tr>
+        <tr>
+            <td>Customer Platform Fee</td>
+            <td align="right">{{ \App\Helpers\Helper::formatCurrency($ride->customer_platform_fee) }}</td>
+        </tr>
+        <tr>
+            <td>Customer SST</td>
+            <td align="right">{{ \App\Helpers\Helper::formatCurrency($ride->customer_sst) }}</td>
+        </tr>
+        <tr class="total">
+            <td>Total Paid by Customer</td>
+            <td align="right">{{ \App\Helpers\Helper::formatCurrency($ride->customer_total_fare) }}</td>
+        </tr>
+        @else
         <tr>
             <td>Ride Fare (Gross)</td>
             <td align="right">{{ \App\Helpers\Helper::formatCurrency($breakdown['gross_fare']) }}</td>
@@ -183,6 +201,7 @@
             <td>Driver's Share</td>
             <td align="right">{{ $breakdown['income_percent'] }}%</td>
         </tr>
+        @endif
     </table>
 
     <div class="footer">

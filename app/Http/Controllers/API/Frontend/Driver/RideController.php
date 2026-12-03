@@ -1036,17 +1036,18 @@ class RideController extends Controller
 
                 $orderRows = $ordersQuery->get()->map(function ($order) {
                     $fb = $order->fare_breakdown ?? [];
+                    $customerPays = ($fb['delivery_charges_paid_by'] ?? null) === 'customer';
                     return [
                         'type' => 'food_delivery',
                         'id' => $order->id,
                         'order_number' => $order->order_number,
                         'completed_at' => $order->updated_at?->toIso8601String(),
                         'gross' => (float) ($fb['rider_gross'] ?? 0),
-                        'commission_flat_pkr' => $fb['platform_share_flat_pkr'] ?? null,
-                        'commission_amount' => (float) ($fb['platform_share_amount'] ?? 0),
+                        'commission_flat_pkr' => $customerPays ? null : ($fb['platform_share_flat_pkr'] ?? null),
+                        'commission_amount' => $customerPays ? 0.0 : (float) ($fb['platform_share_amount'] ?? 0),
                         'sst_rate' => $fb['sst_rate'] ?? null,
                         'sst_method' => $fb['sst_method'] ?? null,
-                        'sst_amount' => (float) ($fb['sst_amount'] ?? 0),
+                        'sst_amount' => $customerPays ? 0.0 : (float) ($fb['sst_amount'] ?? 0),
                         'net' => (float) ($fb['rider_net'] ?? 0),
                         // Customer tip: 100% the rider's, kept from the cash.
                         'tip' => round((float) $order->tip_amount, 2),
@@ -1230,7 +1231,14 @@ class RideController extends Controller
                     $ride->distance_charged_km = FareBreakdownService::roundUpToKm((float) $ride->distance_km);
                 }
 
-                $ride->fare_breakdown = FareBreakdownService::buildRideSnapshot([
+                $taxiRates = $ride->fare_breakdown['taxi_charge_rates'] ?? null;
+                $ride->fare_breakdown = $ride->ride_type === 'ride' && $taxiRates
+                    ? FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare, $taxiRates) + [
+                        'distance_actual_km' => $ride->distance_km,
+                        'distance_charged_km' => $ride->distance_charged_km,
+                        'calculated_at' => now()->toDateTimeString(),
+                    ]
+                    : FareBreakdownService::buildRideSnapshot([
                     'subtotal' => $ride->total_fare,
                     'is_delivery' => $ride->ride_type === 'delivery',
                     'distance_actual_km' => $ride->distance_km,
@@ -1242,8 +1250,11 @@ class RideController extends Controller
                 }
 
                 // Batch 2 Part 5 -- a cash-paid taxi fare means the driver
-                // keeps the whole fare and owes the platform its
-                // commission+SST out of pocket, recorded as its own
+                // collects the customer's total, including any customer-paid
+                // platform fee and SST. The collected charges are remitted
+                // separately from driver earnings. Older rides use their
+                // original driver-paid commission and SST.
+                // Recorded as its own
                 // ledger entry (reusing Batch 1 Part 8's rider cash
                 // ledger -- see TaxiBalanceService). Parcels/food
                 // deliveries are excluded (ride_type === 'ride' only):
@@ -1255,7 +1266,10 @@ class RideController extends Controller
                 $driverKeepsCash = ($ride->ride_type === 'ride' && $ride->payment_method === 'cash')
                     || ($ride->ride_type === 'parcel' && $ride->payment_method === 'cod');
                 $taxiCashFareOwed = $driverKeepsCash
-                    ? round($ride->fare_breakdown['commission_amount'] + $ride->fare_breakdown['sst_amount'], 2)
+                    ? round(
+                        ($ride->fare_breakdown['customer_platform_fee'] ?? $ride->fare_breakdown['commission_amount'])
+                        + ($ride->fare_breakdown['customer_sst'] ?? $ride->fare_breakdown['sst_amount']), 2
+                    )
                     : null;
             }
 
@@ -1415,6 +1429,17 @@ class RideController extends Controller
                         ? FareBreakdownService::calculate((float) $ride->total_fare, null, FareBreakdownService::platformShareAmount())
                         : FareBreakdownService::calculate((float) $ride->total_fare))
                     : null;
+                if ($ride->status === 'completed' && isset($ride->fare_breakdown['taxi_charge_rates'])) {
+                    $data['fare_breakdown'] = $ride->fare_breakdown + [
+                        'gross_fare' => (float) $ride->total_fare,
+                        'commission' => 0.0,
+                        'sst_on_commission' => 0.0,
+                        'sst_on_ride_fare' => 0.0,
+                        'remaining' => (float) $ride->total_fare,
+                        'driver_income' => (float) $ride->total_fare,
+                        'income_percent' => 100,
+                    ];
+                }
 
                 return $data;
             });

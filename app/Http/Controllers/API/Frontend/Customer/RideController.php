@@ -119,12 +119,16 @@ class RideController extends Controller
             }
 
             $boostedFare = $totalFare * $multiplier;
+            $customerFare = FareBreakdownService::customerPaidTaxiFare(round($boostedFare, 2));
 
             return response()->json([
                 'total_fare'       => round($totalFare, 2),
                 'is_boost'         => $isBoost,
                 'boost_multiplier' => $multiplier,
                 'boosted_fare'     => round($boostedFare, 2),
+                'customer_total_fare' => $customerFare['total_payable_by_customer'],
+                'customer_platform_fee' => $customerFare['customer_platform_fee'],
+                'customer_sst' => $customerFare['customer_sst'],
             ], Response::HTTP_OK);
 
         } catch (\Throwable $th) {
@@ -544,6 +548,7 @@ class RideController extends Controller
             $ride->scheduled_pickup_at = $request->filled('scheduled_pickup_at') ? \Carbon\Carbon::parse($request->scheduled_pickup_at)->utc() : null;
             $ride->status = 'requested';
             $ride->ride_type = 'ride';
+            $ride->fare_breakdown = FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare);
             $ride->payment_method = $request->payment_method ?? 'cash';
             $ride->save();
 
@@ -573,6 +578,9 @@ class RideController extends Controller
                 'subtotal' => $quote['subtotal'],
                 'discount_amount' => $quote['discount_amount'],
                 'total_fare' => $quote['total_fare'],
+                'customer_total_fare' => $ride->customer_total_fare,
+                'customer_platform_fee' => $ride->customer_platform_fee,
+                'customer_sst' => $ride->customer_sst,
                 'is_boost' => $quote['boost_multiplier'] > 1,
                 'boost_multiplier' => $quote['boost_multiplier'],
             ], Response::HTTP_OK);

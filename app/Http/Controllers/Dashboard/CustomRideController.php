@@ -498,6 +498,9 @@ class CustomRideController extends Controller
                 $ride->subtotal = $request->subtotal;
                 $ride->discount_amount = $request->discount_amount;
                 $ride->total_fare = $request->total_fare;
+                $ride->fare_breakdown = \App\Services\FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare);
+                $ride->payment_method = 'cash';
+                $ride->ride_type = 'ride';
                 $ride->requested_at = now();
                 $ride->scheduled_pickup_at = $scheduledPickupAt;
                 $ride->status = 'requested';
@@ -519,6 +522,9 @@ class CustomRideController extends Controller
                 $ride->subtotal = $request->subtotal;
                 $ride->discount_amount = $request->discount_amount;
                 $ride->total_fare = $request->total_fare;
+                $ride->fare_breakdown = \App\Services\FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare);
+                $ride->payment_method = 'cash';
+                $ride->ride_type = 'ride';
                 $ride->requested_at = now();
                 $ride->scheduled_pickup_at = $scheduledPickupAt;
                 $ride->status = 'requested';

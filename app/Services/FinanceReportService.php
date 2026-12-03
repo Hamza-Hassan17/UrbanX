@@ -100,6 +100,16 @@ class FinanceReportService
     private function rideRow(Ride $ride, ?string $key): array
     {
         $breakdown = FareBreakdownService::calculate((float) $ride->total_fare);
+        $snapshot = $ride->fare_breakdown;
+        if (isset($snapshot['taxi_charge_rates'])) {
+            $breakdown = [
+                'gross_fare' => $snapshot['total_payable_by_customer'],
+                'commission' => $snapshot['customer_platform_fee'],
+                'sst_on_commission' => $snapshot['customer_sst_on_commission'],
+                'sst_on_ride_fare' => $snapshot['customer_sst_on_fare'],
+                'driver_income' => $snapshot['rider_net'],
+            ];
+        }
 
         return [
             'ride_id' => $ride->id,

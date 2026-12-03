@@ -9,6 +9,38 @@ class Ride extends Model
 {
     use HasFactory;
 
+    protected $appends = ['customer_total_fare', 'customer_platform_fee', 'customer_sst'];
+
+    protected static function booted(): void
+    {
+        static::saving(function (Ride $ride) {
+            if ($ride->isDirty('total_fare') && $ride->ride_type === 'ride'
+                && ($rates = $ride->fare_breakdown['taxi_charge_rates'] ?? null)) {
+                $ride->fare_breakdown = array_replace(
+                    $ride->fare_breakdown,
+                    \App\Services\FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare, $rates)
+                );
+            }
+        });
+    }
+
+    public function getCustomerTotalFareAttribute(): ?float
+    {
+        $fare = $this->fare_breakdown['total_payable_by_customer'] ?? $this->total_fare;
+
+        return $fare === null ? null : (float) $fare;
+    }
+
+    public function getCustomerPlatformFeeAttribute(): float
+    {
+        return (float) ($this->fare_breakdown['customer_platform_fee'] ?? 0);
+    }
+
+    public function getCustomerSstAttribute(): float
+    {
+        return (float) ($this->fare_breakdown['customer_sst'] ?? 0);
+    }
+
     // Fallback grace period/rate used only if an admin hasn't saved
     // system settings yet (see waitGraceMinutes()/waitPenaltyPerMinute()).
     const WAIT_GRACE_MINUTES = 5;
