@@ -14,9 +14,27 @@ class ManualTaxiAssignment
     public const DECLINED = 'Driver declined';
     public const EXPIRED = 'Offer expired';
 
+    public static function isManualTaxi(Ride $ride): bool
+    {
+        return $ride->ride_type === 'ride' && (bool) $ride->created_by;
+    }
+
     public static function expiresAt(Ride $ride): ?Carbon
     {
         return $ride->requested_at?->copy()->addSeconds(DispatchSettingsService::offerAcceptanceTimeoutSeconds());
+    }
+
+    public static function appendOfferDetails(Ride $ride): Ride
+    {
+        $expiry = self::isManualTaxi($ride) ? self::expiresAt($ride) : null;
+        $ride->passenger_name = $ride->booking_passenger_name;
+        $ride->boost_multiplier = 1.0;
+        $ride->is_boost = false;
+        $ride->final_fare = $ride->total_fare;
+        $ride->offer_expires_at = $expiry?->toIso8601String();
+        $ride->offer_seconds_remaining = $expiry ? max(0, $expiry->timestamp - now()->timestamp) : null;
+
+        return $ride;
     }
 
     public static function release(int $rideId, int $driverId, string $reason): bool

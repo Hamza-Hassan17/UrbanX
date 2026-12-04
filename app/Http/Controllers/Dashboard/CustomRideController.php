@@ -24,7 +24,7 @@ class CustomRideController extends Controller
     {
         $this->authorize('view custom rides');
         try {
-            $vehicleTypes = VehicleType::where('is_delivery', '0')->orderBy('name')->get(['id', 'name']);
+            $vehicleTypes = VehicleType::where('is_active', 'active')->orderBy('name')->get(['id', 'name']);
 
             $dispatch = $this->getDispatchSnapshot();
             $rides = collect();
@@ -267,7 +267,7 @@ class CustomRideController extends Controller
             'driverBusyCount'      => $driverBusyCount,
             'rideCounts'           => $rideCounts,
             // Live driver markers on the dispatch map.
-            'drivers'              => $this->getDriverMapData()->reject(fn ($d) => $d['is_delivery'])->values(),
+            'drivers'              => $this->getDriverMapData()->filter(fn ($d) => $d['is_taxi_driver'])->values(),
         ];
     }
 
@@ -398,7 +398,7 @@ class CustomRideController extends Controller
         $assignedDriverId = $request->driver_id_input;
         $driver = User::role('driver')->whereHas('driverVehicle', function ($vehicle) use ($request) {
             $vehicle->where('vehicle_type_id', $request->vehicle_type_id)
-                ->whereHas('vehicleType', fn ($type) => $type->where('is_delivery', '0'));
+                ->whereHas('vehicleType', fn ($type) => $type->where('is_active', 'active'));
         })->find($request->driver_id);
         if (!$driver || ($assignedDriverId && (int) $assignedDriverId !== $driver->id)) {
             return response()->json(['message' => 'Select a taxi driver registered for this vehicle type.'], 422);

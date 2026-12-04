@@ -138,7 +138,18 @@ class RideController extends Controller
                 return response()->json(['rides' => []], 200);
             }
 
-            $isDeliveryVehicle = VehicleType::where('id', $driverVehicleType)->where('is_delivery', '1')->exists();
+            $assignedRide = Ride::where('status', 'requested')
+                ->where('driver_id', $driver->id)
+                ->where('requested_at', '>=', $tenMinutesAgo)
+                ->latest('requested_at')->latest('id')->first();
+            if ($assignedRide && ManualTaxiAssignment::isManualTaxi($assignedRide)
+                && ManualTaxiAssignment::expiresAt($assignedRide)?->isPast()) {
+                ManualTaxiAssignment::release($assignedRide->id, $driver->id, ManualTaxiAssignment::EXPIRED);
+                $assignedRide = null;
+            }
+
+            $isDeliveryVehicle = !($assignedRide && ManualTaxiAssignment::isManualTaxi($assignedRide))
+                && VehicleType::where('id', $driverVehicleType)->where('is_delivery', '1')->exists();
 
             // Batch 1 Part 8 -- riders at or above their cash-in-hand limit
             // get no new offers until they settle with Admin/Finance.
@@ -172,29 +183,8 @@ class RideController extends Controller
             // bypasses proximity/vehicle-type/log filters below — it's already
             // locked to this driver regardless of distance or vehicle match.
             // -------------------------
-            $assignedRide = Ride::where('status', 'requested')
-                ->where('driver_id', $driver->id)
-                ->where('requested_at', '>=', $tenMinutesAgo)
-                ->latest('requested_at')
-                ->first();
-
-            if ($assignedRide && $assignedRide->ride_type === 'ride' && $assignedRide->created_by
-                && ManualTaxiAssignment::expiresAt($assignedRide)?->isPast()) {
-                ManualTaxiAssignment::release($assignedRide->id, $driver->id, ManualTaxiAssignment::EXPIRED);
-                $assignedRide = null;
-            }
-
             if ($assignedRide) {
-                $assignedRide->passenger_name = $assignedRide->booking_passenger_name;
-                $assignedRide->boost_multiplier = 1.0;
-                $assignedRide->is_boost = false;
-                $assignedRide->final_fare = $assignedRide->total_fare;
-                // Manual taxi assignments use the dispatch offer timeout.
-                // Preserve the existing response for other preassigned jobs.
-                $expiry = $assignedRide->ride_type === 'ride' && $assignedRide->created_by
-                    ? ManualTaxiAssignment::expiresAt($assignedRide) : null;
-                $assignedRide->offer_expires_at = $expiry?->toIso8601String();
-                $assignedRide->offer_seconds_remaining = $expiry ? max(0, $expiry->timestamp - now()->timestamp) : null;
+                ManualTaxiAssignment::appendOfferDetails($assignedRide);
 
                 return response()->json([
                     'rides' => collect([$assignedRide]),
@@ -337,6 +327,18 @@ class RideController extends Controller
                 ], Response::HTTP_NOT_FOUND);
             }
 
+            if (ManualTaxiAssignment::isManualTaxi($ride) && $ride->driver_id) {
+                if ((int) $ride->driver_id !== (int) request()->user()->id) {
+                    return response()->json(['message' => 'Ride not found or no longer available.'], 404);
+                }
+                if (ManualTaxiAssignment::expiresAt($ride)?->isPast()) {
+                    ManualTaxiAssignment::release($ride->id, (int) $ride->driver_id, ManualTaxiAssignment::EXPIRED);
+                    return response()->json(['message' => 'This offer has expired.'], 410);
+                }
+
+                return response()->json(['ride' => ManualTaxiAssignment::appendOfferDetails($ride)]);
+            }
+
             // Get current busy hour multiplier
             $now = now()->format('H:i');
             $busyHour = DB::table('boost_hours')
@@ -408,11 +410,16 @@ class RideController extends Controller
                     'message' => 'Ride not found or no longer available.'
                 ], Response::HTTP_NOT_FOUND);
             }
-            // if ($ride->driver_id != $user->id) {
-            //     return response()->json([
-            //         'message' => 'You are not assigned to this ride.'
-            //     ], Response::HTTP_NOT_FOUND);
-            // }
+            if ($ride->status === 'requested' && $ride->driver_id && ManualTaxiAssignment::isManualTaxi($ride)) {
+                if ((int) $ride->driver_id !== (int) $user->id) {
+                    return response()->json(['message' => 'Ride not found or no longer available.'], 404);
+                }
+                if (ManualTaxiAssignment::expiresAt($ride)?->isPast()) {
+                    ManualTaxiAssignment::release($ride->id, (int) $ride->driver_id, ManualTaxiAssignment::EXPIRED);
+                    return response()->json(['message' => 'This offer has expired.'], 410);
+                }
+                ManualTaxiAssignment::appendOfferDetails($ride);
+            }
 
             $ride->passenger_name = $ride->booking_passenger_name;
             $isRideAccepted = $ride->status == 'accepted' ? true : false;
@@ -592,7 +599,9 @@ class RideController extends Controller
         // a ride already fetched before the limit was hit shouldn't
         // still be acceptable.
         $acceptingDriverVehicleType = DriverVehicle::where('driver_id', auth()->id())->value('vehicle_type_id');
-        $isDeliveryVehicle = $acceptingDriverVehicleType && VehicleType::where('id', $acceptingDriverVehicleType)->where('is_delivery', '1')->exists();
+        $requestedRide = Ride::find($request->ride_id);
+        $isDeliveryVehicle = !($requestedRide && ManualTaxiAssignment::isManualTaxi($requestedRide))
+            && $acceptingDriverVehicleType && VehicleType::where('id', $acceptingDriverVehicleType)->where('is_delivery', '1')->exists();
 
         if ($isDeliveryVehicle && \App\Services\RiderCashService::isOverLimit(auth()->id())) {
             return response()->json([

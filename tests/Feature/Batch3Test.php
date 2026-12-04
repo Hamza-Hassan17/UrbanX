@@ -865,10 +865,13 @@ class Batch3Test extends TestCase
 
     public function test_manual_taxi_assignment_broadcasts_only_after_the_ride_is_saved(): void
     {
-        $type = $this->vehicleType(false);
+        // Bike can be enabled for deliveries and still be booked as a taxi.
+        $type = $this->vehicleType(true);
         $driver = $this->makeDriver($type);
         $customer = $this->makeUser('user');
         $staff = $this->makeAdmin(['rides'], ['assign ride', 'view custom rides']);
+        SystemSetting::query()->update(['rider_cash_limit' => 100, 'taxi_outstanding_limit' => 8000]);
+        \App\Services\RiderCashService::recordCollected($driver->id, 200);
         $level = \Illuminate\Support\Facades\DB::transactionLevel();
         $broadcasts = [];
         \Illuminate\Support\Facades\Event::listen(\App\Events\RideStatusUpdated::class, function ($event) use (&$broadcasts) {
@@ -892,6 +895,15 @@ class Batch3Test extends TestCase
             'passenger_name' => 'Guest Passenger', 'passenger_phone' => $customer->phone,
         ];
         $otherType = $this->vehicleType(false);
+        $deliveryRider = $this->makeDriver($type);
+        $deliveryRider->syncRoles(Role::findOrCreate('rider', 'web'));
+        $this->actingAs($staff)->get(route('dashboard.custom-rides.index'))->assertOk()
+            ->assertViewHas('vehicleTypes', fn ($types) => $types->contains('id', $type->id))
+            ->assertViewHas('drivers', fn ($drivers) => $drivers->contains('id', $driver->id)
+                && !$drivers->contains('id', $deliveryRider->id));
+        $this->postJson(route('dashboard.custom-rides.store'), array_replace($payload, [
+            'driver_id' => $deliveryRider->id, 'driver_id_input' => $deliveryRider->id,
+        ]))->assertUnprocessable();
         $this->actingAs($staff)->postJson(route('dashboard.custom-rides.store'), array_replace($payload, [
             'vehicle_type_id' => $otherType->id,
         ]))->assertUnprocessable();
@@ -910,6 +922,13 @@ class Batch3Test extends TestCase
         Sanctum::actingAs($driver, ['*']);
         $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $rideId)
             ->assertJsonPath('rides.0.passenger_name', 'Guest Passenger');
+        foreach (['get-single-ride', 'get-ride-details'] as $endpoint) {
+            $this->getJson("/api/driver/{$endpoint}/{$rideId}")->assertOk()
+                ->assertJsonPath('ride.passenger_name', 'Guest Passenger')
+                ->assertJsonPath('ride.is_boost', false)
+                ->assertJsonStructure(['ride' => ['offer_expires_at', 'offer_seconds_remaining']]);
+        }
+        $this->postJson('/api/driver/accept-ride', ['ride_id' => $rideId])->assertOk();
     }
 
     public function test_manual_taxi_queue_distinguishes_declined_expired_and_cancelled_assignments(): void

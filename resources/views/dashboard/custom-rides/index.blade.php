@@ -859,7 +859,11 @@
                         </select>
                     </div>
                     <div class="field field-full">
-                        <label for="driverIdInput"><i class="fas fa-id-card"></i> Driver #ID <span class="shortcut-hint">F4</span></label>
+                        <label for="driverSearch"><i class="fas fa-search"></i> Search Drivers <span class="shortcut-hint">F4</span></label>
+                        <input id="driverSearch" type="search" class="form-control" placeholder="Driver name or ID" autocomplete="off" disabled>
+                    </div>
+                    <div class="field field-full">
+                        <label for="driverIdInput"><i class="fas fa-id-card"></i> Driver</label>
                         <div style="display:flex; gap:6px;">
                             <select id="driverIdInput" class="form-control" style="flex:1;" disabled>
                                 <option value="">Select vehicle type first</option>
@@ -1111,10 +1115,7 @@
                     title: `${d.name} (#${d.id}) -- ${d.status}`,
                 });
                 marker.addListener('click', () => {
-                    if (matchingDrivers().some(driver => driver.id === d.id)) {
-                        driverIdInput.value = d.id;
-                        driverIdInput.dispatchEvent(new Event('change'));
-                    }
+                    window.assignDriver(d.id);
                 });
                 driverMarkers.push(marker);
                 bounds.extend(marker.getPosition());
@@ -1156,6 +1157,7 @@
         // 1. Auto-assign driver when typing Driver ID
         // =============================================
         const driverIdInput = document.getElementById('driverIdInput');
+        const driverSearch = document.getElementById('driverSearch');
         const hiddenDriverId = document.getElementById('driver_id');
 
         const vehicleTypeSelect = document.getElementById('vehicle_type_id');
@@ -1163,12 +1165,29 @@
             driver.is_taxi_driver && String(driver.vehicle_type_id) === vehicleTypeSelect.value
         );
 
-        vehicleTypeSelect.addEventListener('change', () => {
-            const matches = matchingDrivers().sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
-            driverIdInput.replaceChildren(new Option(matches.length ? 'Select driver' : 'No matching drivers', ''));
+        function refreshDriverOptions() {
+            const selectedId = driverIdInput.value;
+            const query = driverSearch.value.trim().toLowerCase();
+            const idQuery = query.replace(/^#\s*/, '');
+            const matches = matchingDrivers()
+                .filter(driver => !query || driver.name.toLowerCase().includes(query)
+                    || (idQuery && String(driver.id).includes(idQuery)))
+                .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+            const prompt = vehicleTypeSelect.value
+                ? (matches.length ? 'Select driver' : 'No matching drivers')
+                : 'Select vehicle type first';
+            driverIdInput.replaceChildren(new Option(prompt, ''));
             matches.forEach(driver => driverIdInput.add(new Option(`${driver.name} (#${driver.id})`, driver.id)));
+            driverSearch.disabled = !vehicleTypeSelect.value;
             driverIdInput.disabled = !matches.length;
+            if (matches.some(driver => String(driver.id) === selectedId)) driverIdInput.value = selectedId;
             driverIdInput.dispatchEvent(new Event('change'));
+        }
+
+        driverSearch.addEventListener('input', refreshDriverOptions);
+        vehicleTypeSelect.addEventListener('change', () => {
+            driverSearch.value = '';
+            refreshDriverOptions();
             updateRoute();
         });
 
@@ -1183,8 +1202,7 @@
             if (!vehicleTypeSelect.value) return showNotification('Select a vehicle type first.', 'warning');
             const driver = getNearestDriver(...pickupCoordinates);
             if (!driver) return showNotification('No available driver with this vehicle type found nearby.', 'error');
-            driverIdInput.value = driver.id;
-            driverIdInput.dispatchEvent(new Event('change'));
+            window.assignDriver(driver.id);
         });
 
         async function fetchFare(vehicleTypeId, distanceKm) {
@@ -1718,6 +1736,8 @@
 
         window.assignDriver = function(driverId) {
             if (!matchingDrivers().some(driver => String(driver.id) === String(driverId))) return;
+            driverSearch.value = '';
+            refreshDriverOptions();
             driverIdInput.value = driverId;
             driverIdInput.dispatchEvent(new Event('change'));
         };
@@ -1772,6 +1792,7 @@
                 document.getElementById('stat-cancelled').textContent = data.rideCounts.cancelled;
                 if (Array.isArray(data.drivers)) {
                     drivers.splice(0, drivers.length, ...data.drivers);
+                    refreshDriverOptions();
                     renderDriverMarkers(false);
                 }
             } catch (error) {
@@ -2051,7 +2072,7 @@
                 document.getElementById('pickup-location').focus();
             } else if (e.key === 'F4') {
                 e.preventDefault();
-                document.getElementById('driverIdInput').focus();
+                (vehicleTypeSelect.value ? driverSearch : vehicleTypeSelect).focus();
             } else if (e.key === 'F10') {
                 e.preventDefault();
                 document.getElementById('destination').focus();
