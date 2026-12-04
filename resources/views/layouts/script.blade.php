@@ -18,7 +18,9 @@
 <script src="{{ asset('assets/vendor/libs/apex-charts/apexcharts.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/select2/select2.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/swiper/swiper.js') }}"></script>
-<script src="{{ asset('assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js') }}"></script>
+@unless (request()->routeIs('dashboard'))
+    <script src="{{ asset('assets/vendor/libs/datatables-bs5/datatables-bootstrap5.js') }}"></script>
+@endunless
 <script src="{{ asset('assets/vendor/libs/@form-validation/popular.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/@form-validation/bootstrap5.js') }}"></script>
 <script src="{{ asset('assets/vendor/libs/@form-validation/auto-focus.js') }}"></script>
