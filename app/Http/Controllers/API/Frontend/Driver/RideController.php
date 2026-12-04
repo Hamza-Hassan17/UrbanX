@@ -196,7 +196,7 @@ class RideController extends Controller
             // (unexpired, pending) offer? If so, that's the ride to show
             // them -- no new offer gets created on top of it.
             // -------------------------
-            $myActiveOffer = RideOffer::where('driver_id', $driver->id)
+            $myActiveOffer = RideOffer::current()->where('driver_id', $driver->id)
                 ->where('status', 'pending')
                 ->where('expires_at', '>', now())
                 ->latest('offered_at')
@@ -620,6 +620,12 @@ class RideController extends Controller
         try {
             $ride = Ride::where('id', $request->ride_id)->lockForUpdate()->first();
 
+            if ($ride && (int) $ride->driver_id === (int) auth()->id()
+                && in_array($ride->status, ['accepted', 'en_route', 'arrived', 'started'], true)) {
+                DB::commit();
+                return response()->json(['message' => 'Ride accepted successfully.', 'ride' => $ride]);
+            }
+
             if (!$ride || $ride->status !== 'requested') {
                 DB::rollBack();
                 return response()->json([
@@ -651,7 +657,7 @@ class RideController extends Controller
             // push (no poll, no offer row) falls through to the direct
             // accepted-record creation below, same as before this change,
             // as long as allowLegacyDirectAccept() is still on (the default).
-            $existingOffer = RideOffer::where('ride_id', $ride->id)
+            $existingOffer = RideOffer::current()->where('ride_id', $ride->id)
                 ->where('driver_id', auth()->id())
                 ->where('status', 'pending')
                 ->first();
@@ -730,17 +736,23 @@ class RideController extends Controller
                 );
             }
 
-            $this->notifyRideNoLongerAvailable($ride, auth()->id());
+            if (!$wasPreAssignedToThisDriver) {
+                $this->notifyRideNoLongerAvailable($ride, auth()->id());
+            }
 
             $passenger = $ride->passenger;
-            app('notificationService')->notifyUsers(
-                [$passenger],
-                'Driver Assigned',
-                'A driver has accepted your ride request.',
-                'rides',
-                $ride->id,
-                'ride_details'
-            );
+            try {
+                app('notificationService')->notifyUsers(
+                    [$passenger],
+                    'Driver Assigned',
+                    'A driver has accepted your ride request.',
+                    'rides',
+                    $ride->id,
+                    'ride_details'
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Ride acceptance push failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+            }
 
             return response()->json([
                 'message' => 'Ride accepted successfully.',
@@ -830,7 +842,7 @@ class RideController extends Controller
         // never went through getLatestRides) and move the job on to the
         // next eligible driver immediately, rather than waiting for this
         // offer to merely expire.
-        $pendingOffer = RideOffer::where('ride_id', $request->ride_id)
+        $pendingOffer = RideOffer::current()->where('ride_id', $request->ride_id)
             ->where('driver_id', auth()->id())
             ->where('status', 'pending')
             ->first();

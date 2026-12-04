@@ -870,7 +870,9 @@ class Batch3Test extends TestCase
         $driver = $this->makeDriver($type);
         $customer = $this->makeUser('user');
         $staff = $this->makeAdmin(['rides'], ['assign ride', 'view custom rides']);
-        SystemSetting::query()->update(['rider_cash_limit' => 100, 'taxi_outstanding_limit' => 8000]);
+        SystemSetting::query()->update([
+            'rider_cash_limit' => 100, 'taxi_outstanding_limit' => 8000, 'offer_acceptance_timeout_seconds' => 30,
+        ]);
         \App\Services\RiderCashService::recordCollected($driver->id, 200);
         $level = \Illuminate\Support\Facades\DB::transactionLevel();
         $broadcasts = [];
@@ -920,15 +922,29 @@ class Batch3Test extends TestCase
         $queue = $this->getJson(route('dashboard.custom-rides.queue'))->assertOk()->json('rides');
         $this->assertSame('Guest Passenger', collect($queue)->firstWhere('id', $rideId)['passenger']);
         Sanctum::actingAs($driver, ['*']);
+        // Reproduce the production timing: the driver accepted 41 seconds after assignment.
+        $this->travel(41)->seconds();
+        $this->artisan('app:sweep-expired-offers')->assertSuccessful();
         $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $rideId)
-            ->assertJsonPath('rides.0.passenger_name', 'Guest Passenger');
+            ->assertJsonPath('rides.0.passenger_name', 'Guest Passenger')
+            ->assertJsonPath('rides.0.offer_seconds_remaining', 49);
         foreach (['get-single-ride', 'get-ride-details'] as $endpoint) {
             $this->getJson("/api/driver/{$endpoint}/{$rideId}")->assertOk()
                 ->assertJsonPath('ride.passenger_name', 'Guest Passenger')
                 ->assertJsonPath('ride.is_boost', false)
                 ->assertJsonStructure(['ride' => ['offer_expires_at', 'offer_seconds_remaining']]);
         }
+        $this->app->instance('notificationService', new class {
+            public function notifyUsers(...$args): void
+            {
+                throw new \RuntimeException('Push provider unavailable');
+            }
+        });
         $this->postJson('/api/driver/accept-ride', ['ride_id' => $rideId])->assertOk();
+        $this->postJson('/api/driver/accept-ride', ['ride_id' => $rideId])->assertOk()
+            ->assertJsonPath('ride.status', 'accepted');
+        $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('active_ride.id', $rideId);
+        $this->assertSame(1, RideOffer::where('ride_id', $rideId)->where('status', 'accepted')->count());
     }
 
     public function test_manual_taxi_queue_distinguishes_declined_expired_and_cancelled_assignments(): void
@@ -963,13 +979,20 @@ class Batch3Test extends TestCase
         $this->assertSame('Offer expired', $rows[$expired->id]['status_label']);
         $this->assertSame('Driver cancelled', $rows[$cancelled->id]['status_label']);
 
+        $oldOffer = RideOffer::create([
+            'ride_id' => $expired->id, 'driver_id' => $replacement->id, 'proposed_price' => 300,
+            'eta_minutes' => 0, 'status' => 'pending', 'offered_at' => now()->subMinute(), 'expires_at' => now()->subSecond(),
+        ]);
         $this->putJson(route('dashboard.rides.update', $expired->id), [
             'ride_id' => $expired->id, 'driver_id' => $replacement->id, 'status' => 'requested',
         ])->assertOk();
         $this->assertSame('requested', $expired->fresh()->status);
         $this->assertNull($expired->fresh()->cancel_reason);
+        $this->assertNotNull($oldOffer->fresh()->superseded_at);
+        $this->artisan('app:sweep-expired-offers')->assertSuccessful();
         Sanctum::actingAs($replacement, ['*']);
         $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $expired->id);
+        $this->postJson('/api/driver/accept-ride', ['ride_id' => $expired->id])->assertOk();
     }
 
     public function test_admin_can_create_finance_account_and_see_validation_errors(): void

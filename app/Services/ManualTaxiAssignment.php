@@ -14,6 +14,12 @@ class ManualTaxiAssignment
     public const DECLINED = 'Driver declined';
     public const EXPIRED = 'Offer expired';
 
+    public static function timeoutSeconds(): int
+    {
+        // A manual assignment can arrive while the driver app is resuming.
+        return max(90, DispatchSettingsService::offerAcceptanceTimeoutSeconds());
+    }
+
     public static function isManualTaxi(Ride $ride): bool
     {
         return $ride->ride_type === 'ride' && (bool) $ride->created_by;
@@ -21,7 +27,7 @@ class ManualTaxiAssignment
 
     public static function expiresAt(Ride $ride): ?Carbon
     {
-        return $ride->requested_at?->copy()->addSeconds(DispatchSettingsService::offerAcceptanceTimeoutSeconds());
+        return $ride->requested_at?->copy()->addSeconds(self::timeoutSeconds());
     }
 
     public static function appendOfferDetails(Ride $ride): Ride
@@ -57,18 +63,22 @@ class ManualTaxiAssignment
             ])->save();
             $ride->rideOffers()->where('driver_id', $driverId)->where('status', 'pending')
                 ->update(['status' => $reason === self::DECLINED ? 'rejected' : 'expired']);
-            self::publish($ride, $driverId);
+            self::publish($ride, $driverId, $reason === self::DECLINED ? 'declined' : 'expired');
 
             return true;
         });
     }
 
-    public static function publish(Ride $ride, int $driverId): void
+    public static function publish(Ride $ride, int $driverId, string $reason = 'driver_cancelled'): void
     {
-        DB::afterCommit(function () use ($ride, $driverId) {
+        DB::afterCommit(function () use ($ride, $driverId, $reason) {
+            $current = $ride->fresh();
+            if (!$current || $current->status !== $ride->status || $current->driver_id !== $ride->driver_id) {
+                return;
+            }
             try {
-                broadcast(new RideNoLongerAvailable($ride->id, $driverId));
-                broadcast(new RideStatusUpdated($ride));
+                broadcast(new RideNoLongerAvailable($ride->id, $driverId, $reason));
+                broadcast(new RideStatusUpdated($current));
             } catch (\Throwable $e) {
                 Log::warning('Manual taxi assignment update failed to broadcast', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
             }

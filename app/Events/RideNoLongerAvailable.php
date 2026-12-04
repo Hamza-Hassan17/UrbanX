@@ -20,7 +20,7 @@ class RideNoLongerAvailable implements ShouldBroadcastNow
     public int $rideId;
     public int $driverId;
 
-    public function __construct(int $rideId, int $driverId)
+    public function __construct(int $rideId, int $driverId, public ?string $reason = null)
     {
         $this->rideId = $rideId;
         $this->driverId = $driverId;
@@ -40,6 +40,6 @@ class RideNoLongerAvailable implements ShouldBroadcastNow
     {
         return [
             'ride_id' => $this->rideId,
-        ];
+        ] + ($this->reason === null ? [] : ['reason' => $this->reason]);
     }
 }

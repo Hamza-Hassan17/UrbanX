@@ -149,7 +149,7 @@ class OfferDispatchService
      */
     public static function offerToNextDriver(Ride $ride): bool
     {
-        if ($ride->status !== 'requested') {
+        if ($ride->status !== 'requested' || (ManualTaxiAssignment::isManualTaxi($ride) && $ride->driver_id)) {
             return false;
         }
 
@@ -183,8 +183,12 @@ class OfferDispatchService
 
     public static function expireOffer(RideOffer $offer): void
     {
+        $expired = RideOffer::whereKey($offer->id)->current()->where('status', 'pending')
+            ->where('expires_at', '<=', now())->update(['status' => 'expired']);
+        if (!$expired) {
+            return;
+        }
         $offer->status = 'expired';
-        $offer->save();
 
         Log::info('Ride offer expired', ['offer_id' => $offer->id, 'ride_id' => $offer->ride_id, 'driver_id' => $offer->driver_id]);
 

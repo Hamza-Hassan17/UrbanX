@@ -385,8 +385,21 @@ class RideController extends Controller
                 }
 
                 $assignedDriver = User::find($request->driver_id);
+                if ($ride->ride_type === 'ride' && $ride->status === 'requested' && !$isActiveSwap) {
+                    $problem = $this->taxiReassignProblem($ride, $assignedDriver->id);
+                    $problem ??= $assignedDriver->isOffline() ? 'The selected driver is offline.' : null;
+                    $problem ??= \App\Services\TaxiBalanceService::isOverLimit($assignedDriver->id)
+                        ? 'The selected driver is over the taxi balance limit.' : null;
+                    $problem ??= \App\Services\DispatchSettingsService::driverVerificationEnabled()
+                        && $assignedDriver->driverVerification?->status !== 'approved' ? 'The selected driver is not verified.' : null;
+                    if ($problem) {
+                        DB::rollBack();
+                        return $wantsJson ? response()->json(['message' => $problem], 422) : back()->with('error', $problem);
+                    }
+                }
                 $ride->driver_id = $assignedDriver->id;
                 if ($ride->ride_type === 'ride' && $ride->status === 'requested') {
+                    $ride->rideOffers()->current()->where('status', 'pending')->update(['superseded_at' => now()]);
                     $ride->requested_at = now();
                     $ride->no_driver_found_at = null;
                     $ride->cancelled_at = null;
@@ -424,46 +437,57 @@ class RideController extends Controller
 
             if ($bumpedDriver) {
                 DB::afterCommit(function () use ($ride, $bumpedDriver) {
+                    if ((int) $ride->fresh()?->driver_id === (int) $bumpedDriver->id) {
+                        return;
+                    }
                     try {
-                        broadcast(new \App\Events\RideNoLongerAvailable($ride->id, $bumpedDriver->id));
+                        broadcast(new \App\Events\RideNoLongerAvailable($ride->id, $bumpedDriver->id, 'reassigned'));
+                        app('notificationService')->notifyUsers(
+                            [$bumpedDriver],
+                            'Ride Reassigned',
+                            'This ride has been taken back to base and reassigned to another driver.',
+                            'rides',
+                            $ride->id,
+                            'ride_details'
+                        );
                     } catch (\Throwable $e) {
                         Log::warning('Ride reassignment broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
                     }
                 });
-                app('notificationService')->notifyUsers(
-                    [$bumpedDriver],
-                    'Ride Reassigned',
-                    'This ride has been taken back to base and reassigned to another driver.',
-                    'rides',
-                    $ride->id,
-                    'ride_details'
-                );
             }
 
             if ($assignedDriver && $ride->ride_type === 'ride') {
-                DB::afterCommit(function () use ($ride) {
+                DB::afterCommit(function () use ($ride, $assignedDriver) {
+                    $current = $ride->fresh();
+                    if (!$current || (int) $current->driver_id !== (int) $assignedDriver->id
+                        || $current->status !== $ride->status) {
+                        return;
+                    }
                     try {
-                        broadcast(new \App\Events\RideStatusUpdated($ride));
+                        broadcast(new \App\Events\RideStatusUpdated($current));
                     } catch (\Throwable $e) {
                         Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
                     }
                     if ($ride->status === 'requested') {
                         try {
-                            broadcast(new \App\Events\NewRideRequested($ride, (int) $ride->driver_id));
+                            broadcast(new \App\Events\NewRideRequested($current, (int) $current->driver_id));
                         } catch (\Throwable $e) {
                             Log::warning('Taxi reassignment offer broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
                         }
                     }
+                    try {
+                        app('notificationService')->notifyUsers(
+                            [$assignedDriver],
+                            'New Ride Assigned',
+                            'You have been assigned a new ride by the admin.',
+                            'rides',
+                            $ride->id,
+                            'ride_details'
+                        );
+                    } catch (\Throwable $e) {
+                        Log::warning('Taxi assignment push failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                    }
                 });
-
-                app('notificationService')->notifyUsers(
-                    [$assignedDriver],
-                    'New Ride Assigned',
-                    'You have been assigned a new ride by the admin.',
-                    'rides',
-                    $ride->id,
-                    'ride_details'
-                );
             } elseif ($assignedDriver && $ride->ride_type !== 'ride') {
                 \App\Services\DeliveryAssignmentService::assign(
                     $ride,
