@@ -52,14 +52,16 @@
             const actionsCell = typeof window.renderQueueActions === 'function'
                 ? window.renderQueueActions(ride)
                 : (canEdit
-                    ? `<button type="button" class="queue-edit-btn" data-id="${ride.id}" data-status="${ride.status}" data-pickup="${ride.pickup ?? ''}" data-dropoff="${ride.dropoff ?? ''}" data-type="${ride.type_key}" data-queue="${ride.queue}" data-fare="${ride.fare ?? ''}" data-driver="${ride.driver ?? ''}"><i class="fas fa-pen"></i> Edit</button>`
+                    ? `<button type="button" class="queue-edit-btn" data-id="${ride.id}" data-status="${ride.status}" data-pickup="${ride.pickup ?? ''}" data-dropoff="${ride.dropoff ?? ''}" data-type="${ride.type_key}" data-vehicle-type="${Number(ride.vehicle_type_id) || ''}" data-queue="${ride.queue}" data-fare="${ride.fare ?? ''}" data-driver="${ride.driver ?? ''}"><i class="fas fa-pen"></i> Edit</button>`
                     : '--');
             const staleAttrs = ride.stale
                 ? ` class="table-danger" title="${(ride.stale_reason ?? 'Needs attention').replace(/"/g, '&quot;')}"`
                 : '';
+            const passengerText = document.createElement('span');
+            passengerText.textContent = ride.passenger ?? '--';
             const passengerCell = (ride.passenger_id && ride.passenger && canViewCustomerProfile)
-                ? `<a href="${customerProfileUrlTemplate.replace('__ID__', ride.passenger_id)}">${ride.passenger}</a>`
-                : (ride.passenger ?? '--');
+                ? `<a href="${customerProfileUrlTemplate.replace('__ID__', ride.passenger_id)}">${passengerText.innerHTML}</a>`
+                : passengerText.innerHTML;
             const parcelTitle = (ride.type_key === 'parcel' && ride.sender_name)
                 ? ` title="From: ${ride.sender_name} (${ride.sender_phone ?? ''})&#10;To: ${ride.receiver_name ?? ''} (${ride.receiver_phone ?? ''})&#10;Package: ${ride.package_type ?? ''}, ${ride.package_size ?? ''}&#10;Fee paid by: ${ride.delivery_fee_paid_by ?? ''}${ride.parcel_notes ? '&#10;Notes: ' + ride.parcel_notes : ''}"`
                 : '';

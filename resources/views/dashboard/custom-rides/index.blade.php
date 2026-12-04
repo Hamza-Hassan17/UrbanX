@@ -820,19 +820,18 @@
                 <div class="driver-card">
                     <div class="driver-header">
                         <div class="driver-avatar">
-                            {{ strtoupper(substr($driver->name ?? 'NA', 0, 2)) }}
+                            NA
                             <div class="driver-status status-online"></div>
                         </div>
                         <div class="driver-info">
-                            <h3>{{ $driver->name ?? 'Not Assigned' }}</h3>
+                            <h3>Not Assigned</h3>
                             <div class="driver-meta">
-                                <span><i class="fas fa-id-badge"></i> ID: {{ $driver->id }}</span>
+                                <span><i class="fas fa-id-badge"></i> ID: </span>
                                 <span><i class="fas fa-car"></i>
-                                    {{ $driver->driverVehicle ? $driver->driverVehicle->vehicle_name . ' ' . $driver->driverVehicle->vehicle_make : 'N/A' }}</span>
+                                    N/A</span>
                             </div>
 
-                            <input type="text" hidden value="{{ $driver->driverVehicle->vehicle_type_id }}"
-                                name="vehicle_type_id" id="vehicle_type_id">
+
                         </div>
                     </div>
                     <div class="driver-actions">
@@ -840,8 +839,8 @@
                             <i class="fas fa-comment"></i>
                         </button>
                     </div>
-                    <input type="text" hidden value="{{ $driver->phone }}" name="driver_phone" id="driver_phone">
-                    <input type="text" hidden value="{{ $driver->id }}" name="driver_id" id="driver_id">
+                    <input type="text" hidden value="" name="driver_phone" id="driver_phone">
+                    <input type="text" hidden value="" name="driver_id" id="driver_id">
                 </div>
 
                 <div class="section-title">
@@ -851,10 +850,20 @@
 
                 <div class="field-grid">
                     <div class="field field-full">
+                        <label for="vehicle_type_id">Vehicle Type</label>
+                        <select id="vehicle_type_id" class="form-control">
+                            <option value="">Select vehicle type</option>
+                            @foreach ($vehicleTypes as $vehicleType)
+                                <option value="{{ $vehicleType->id }}">{{ $vehicleType->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field field-full">
                         <label for="driverIdInput"><i class="fas fa-id-card"></i> Driver #ID <span class="shortcut-hint">F4</span></label>
                         <div style="display:flex; gap:6px;">
-                            <input type="text" id="driverIdInput" name="driver_id_input" class="form-control"
-                                placeholder="Driver ID" value="{{ $driver->id }}" style="flex:1;">
+                            <select id="driverIdInput" class="form-control" style="flex:1;" disabled>
+                                <option value="">Select vehicle type first</option>
+                            </select>
                             <button type="button" id="assignNearestDriverBtn" class="btn btn-outline"
                                 title="Assign nearest available driver to the pickup location">
                                 <i class="fas fa-location-crosshairs"></i> Nearest
@@ -1102,9 +1111,9 @@
                     title: `${d.name} (#${d.id}) -- ${d.status}`,
                 });
                 marker.addListener('click', () => {
-                    if (driverIdInput) {
+                    if (matchingDrivers().some(driver => driver.id === d.id)) {
                         driverIdInput.value = d.id;
-                        driverIdInput.dispatchEvent(new Event('input'));
+                        driverIdInput.dispatchEvent(new Event('change'));
                     }
                 });
                 driverMarkers.push(marker);
@@ -1149,61 +1158,34 @@
         const driverIdInput = document.getElementById('driverIdInput');
         const hiddenDriverId = document.getElementById('driver_id');
 
-        if (driverIdInput) {
-            driverIdInput.addEventListener('input', function () {
-                const enteredId = this.value.trim();
+        const vehicleTypeSelect = document.getElementById('vehicle_type_id');
+        const matchingDrivers = () => drivers.filter(driver =>
+            driver.is_taxi_driver && String(driver.vehicle_type_id) === vehicleTypeSelect.value
+        );
 
-                // Only proceed if it's a non-empty numeric value
-                if (!enteredId || isNaN(enteredId)) {
-                    return;
-                }
+        vehicleTypeSelect.addEventListener('change', () => {
+            const matches = matchingDrivers().sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+            driverIdInput.replaceChildren(new Option(matches.length ? 'Select driver' : 'No matching drivers', ''));
+            matches.forEach(driver => driverIdInput.add(new Option(`${driver.name} (#${driver.id})`, driver.id)));
+            driverIdInput.disabled = !matches.length;
+            driverIdInput.dispatchEvent(new Event('change'));
+            updateRoute();
+        });
 
-                // Find driver by ID
-                const driver = drivers.find(d => d.id == enteredId);
+        driverIdInput.addEventListener('change', () => {
+            const driver = matchingDrivers().find(driver => String(driver.id) === driverIdInput.value);
+            hiddenDriverId.value = driver?.id ?? '';
+            updateDriverCard(driver);
+        });
 
-                if (driver && !driver.has_vehicle) {
-                    hiddenDriverId.value = '';
-                    showNotification(`Driver ${driver.name} (ID: ${driver.id}) has no registered vehicle -- can't be assigned a ride until they add one.`, 'error');
-                } else if (driver) {
-                    // Auto-assign
-                    hiddenDriverId.value = driver.id;
-                    updateDriverCard(driver);
-                    showNotification(`Driver ${driver.name} (ID: ${driver.id}) auto-assigned`, 'success');
-                } else {
-                    showNotification(`No driver found with ID: ${enteredId}`, 'error');
-                }
-            });
-
-            // Explicit opt-in alternative to typing an ID -- picks the closest
-            // available, vehicle-equipped driver to the pickup point already set
-            // on the map. Doesn't run automatically so it never silently
-            // overrides a driver ID the operator typed on purpose.
-            const nearestDriverBtn = document.getElementById('assignNearestDriverBtn');
-            if (nearestDriverBtn) {
-                nearestDriverBtn.addEventListener('click', function () {
-                    if (!pickupCoordinates) {
-                        showNotification('Set a pickup location first', 'warning');
-                        return;
-                    }
-                    const nearestDriver = getNearestDriver(pickupCoordinates[0], pickupCoordinates[1]);
-                    if (!nearestDriver) {
-                        showNotification('No available driver with a registered vehicle found nearby', 'error');
-                        return;
-                    }
-                    driverIdInput.value = nearestDriver.id;
-                    hiddenDriverId.value = nearestDriver.id;
-                    updateDriverCard(nearestDriver);
-                    showNotification(`Nearest driver assigned: ${nearestDriver.name} (ID: ${nearestDriver.id})`, 'success');
-                });
-            }
-
-            // Optional: also trigger on blur / enter key
-            driverIdInput.addEventListener('blur', function () {
-                if (this.value.trim() && !hiddenDriverId.value) {
-                    showNotification('Please enter a valid driver ID', 'warning');
-                }
-            });
-        }
+        document.getElementById('assignNearestDriverBtn').addEventListener('click', () => {
+            if (!pickupCoordinates) return showNotification('Select the pickup location first.', 'warning');
+            if (!vehicleTypeSelect.value) return showNotification('Select a vehicle type first.', 'warning');
+            const driver = getNearestDriver(...pickupCoordinates);
+            if (!driver) return showNotification('No available driver with this vehicle type found nearby.', 'error');
+            driverIdInput.value = driver.id;
+            driverIdInput.dispatchEvent(new Event('change'));
+        });
 
         async function fetchFare(vehicleTypeId, distanceKm) {
             try {
@@ -1372,7 +1354,7 @@
             let nearestDriver = null;
             let minDistance = Infinity;
 
-            drivers.forEach(driver => {
+            matchingDrivers().forEach(driver => {
                 if (driver.status !== 'available') return; // only available drivers
                 if (!driver.has_vehicle) return; // can't be assigned a ride without one
                 if (!driver.lat || !driver.lng) return;
@@ -1444,6 +1426,8 @@
 
         // Update route using Google Directions API
         function updateRoute() {
+            fareReady = false;
+            ++fareRequest;
             if (!pickupCoordinates || !destinationCoordinates) {
                 return;
             }
@@ -1460,11 +1444,13 @@
                 });
             }
 
+            const routeRequest = fareRequest;
             directionsService.route({
                 origin: { lat: pickupCoordinates[0], lng: pickupCoordinates[1] },
                 destination: { lat: destinationCoordinates[0], lng: destinationCoordinates[1] },
                 travelMode: google.maps.TravelMode.DRIVING,
             }, async function(result, status) {
+                if (routeRequest !== fareRequest) return;
                 if (status !== google.maps.DirectionsStatus.OK || !result.routes || !result.routes.length) {
                     showNotification('Could not calculate route. Using straight line distance.', 'warning');
                     calculateFallbackDistance();
@@ -1477,42 +1463,7 @@
                 const distance = (leg.distance.value / 1000).toFixed(1); // meters -> km
                 const time = Math.round(leg.duration.value / 60); // seconds -> minutes
 
-                document.getElementById('ride_distance').value = distance;
-
-                const vehicleTypeId = document.querySelector('#vehicle_type_id')?.value || null;
-
-                // Call fare API
-                const fareData = await fetchFare(vehicleTypeId, distance);
-
-                if (fareData) {
-                    document.getElementById('distance').textContent = `${distance} km`;
-                    document.getElementById('time').textContent = `${time} min`;
-
-                    const originalFareEl = document.getElementById('original-fare');
-                    const finalFareEl = document.getElementById('final-fare');
-                    const boostEl = document.getElementById('boost-multiplier');
-
-                    // Only show boost if boost is active
-                    if (fareData.is_boost && fareData.boost_multiplier > 1) {
-                        // Show original fare crossed out
-                        originalFareEl.style.display = 'inline';
-                        originalFareEl.textContent = `Rs ${fareData.total_fare}`;
-
-                        // Show boosted fare
-                        finalFareEl.textContent = `Rs ${fareData.boosted_fare}`;
-                        finalFareEl.style.color = '#ef4444';
-
-                        // Show multiplier in sup
-                        boostEl.style.display = 'inline';
-                        boostEl.textContent = `x${fareData.boost_multiplier}`;
-                    } else {
-                        // No boost
-                        originalFareEl.style.display = 'none';
-                        finalFareEl.textContent = `Rs ${fareData.total_fare}`;
-                        finalFareEl.style.color = ''; // default
-                        boostEl.style.display = 'none';
-                    }
-                }
+                await updateFare(distance, time);
 
                 // Fit map bounds
                 const bounds = new google.maps.LatLngBounds();
@@ -1523,7 +1474,7 @@
         }
 
         function updateDriverCard(driver) {
-            if (!driver) return;
+            driver ??= {name: 'Not Assigned', id: '--', vehicle: 'N/A', phone: ''};
 
             const initials = driver.name ? driver.name.substring(0, 2).toUpperCase() : 'NA';
             const driverCard = document.querySelector('.driver-card');
@@ -1535,25 +1486,44 @@
                 `<i class="fas fa-id-badge"></i> ID: ${driver.id}`;
             driverCard.querySelector('.driver-info .driver-meta span:nth-child(2)').innerHTML =
                 `<i class="fas fa-car"></i> ${driver.vehicle}`;
-            driverCard.querySelector('#vehicle_type_id').value = driver.vehicle_type_id;
             driverCard.querySelector('#driver_phone').value = driver.phone;
         }
 
-        // Calculate fallback distance if routing fails
+        let fareRequest = 0;
+        let fareReady = false;
+
+        async function updateFare(distance, time) {
+            const requestId = ++fareRequest;
+            const vehicleTypeId = vehicleTypeSelect.value;
+            fareReady = false;
+            document.getElementById('ride_distance').value = distance;
+            document.getElementById('distance').textContent = `${distance} km`;
+            document.getElementById('time').textContent = `${time} min`;
+            const originalFare = document.getElementById('original-fare');
+            const finalFare = document.getElementById('final-fare');
+            const boost = document.getElementById('boost-multiplier');
+            originalFare.style.display = 'none';
+            boost.style.display = 'none';
+            finalFare.textContent = 'Rs 0';
+            const fare = await fetchFare(vehicleTypeId, distance);
+            if (!fare || requestId !== fareRequest || vehicleTypeId !== vehicleTypeSelect.value) return;
+
+            const boosted = fare.is_boost && fare.boost_multiplier > 1;
+            finalFare.textContent = `Rs ${boosted ? fare.boosted_fare : fare.total_fare}`;
+            finalFare.style.color = boosted ? '#ef4444' : '';
+            if (boosted) {
+                originalFare.style.display = 'inline';
+                originalFare.textContent = `Rs ${fare.total_fare}`;
+                boost.style.display = 'inline';
+                boost.textContent = `x${fare.boost_multiplier}`;
+            }
+            fareReady = true;
+        }
+
         function calculateFallbackDistance() {
             if (!pickupCoordinates || !destinationCoordinates) return;
-
-            const distance = calculateDistance(
-                pickupCoordinates[0], pickupCoordinates[1],
-                destinationCoordinates[0], destinationCoordinates[1]
-            );
-
-            const time = Math.round(distance / 40 * 60);
-            const fare = Math.round(100 + distance * 25);
-
-            document.getElementById('distance').textContent = `${distance.toFixed(1)} km`;
-            document.getElementById('time').textContent = `${time} min`;
-            document.getElementById('fare').textContent = `Rs ${fare}`;
+            const distance = calculateDistance(...pickupCoordinates, ...destinationCoordinates);
+            updateFare(distance.toFixed(1), Math.round(distance / 40 * 60));
         }
 
         // Calculate distance between coordinates (Haversine formula)
@@ -1651,6 +1621,7 @@
                     return showNotification('Please select valid locations from suggestions!', 'error');
                 }
 
+                if (!fareReady) return showNotification('Wait for the selected vehicle fare to calculate.', 'warning');
                 if (!passengerName) return showNotification('Passenger name is required!', 'error');
                 if (!passengerPhone) return showNotification('Passenger phone is required!', 'error');
 
@@ -1745,59 +1716,18 @@
 
         });
 
-        // Assign driver function
-        window.assignDriver = async function(driverId) {
-            const driver = drivers.find(d => d.id === driverId);
-            if (driver) {
-                document.getElementById('driverIdInput').value = driver.id;
-                document.getElementById('driver_id').value = driver.id;
-                // Update driver card (name, ID, vehicle, phone, vehicle_type_id)
-                updateDriverCard(driver);
-
-                showNotification(`Assigned ${driver.name} from ${driver.city} to the current trip!`, 'success');
-
-                const distance = document.getElementById('ride_distance').value || 0;
-                const vehicleTypeId = driver.vehicle_type_id || null;
-
-                // Call fare API
-                const fareData = await fetchFare(vehicleTypeId, distance);
-
-                if (fareData) {
-                    document.getElementById('distance').textContent = `${distance} km`;
-                    // document.getElementById('time').textContent = `${time} min`;
-
-                    const originalFareEl = document.getElementById('original-fare');
-                    const finalFareEl = document.getElementById('final-fare');
-                    const boostEl = document.getElementById('boost-multiplier');
-
-                    // Only show boost if boost is active
-                    if (fareData.is_boost && fareData.boost_multiplier > 1) {
-                        // Show original fare crossed out
-                        originalFareEl.style.display = 'inline';
-                        originalFareEl.textContent = `Rs ${fareData.total_fare}`;
-
-                        // Show boosted fare
-                        finalFareEl.textContent = `Rs ${fareData.boosted_fare}`;
-                        finalFareEl.style.color = '#ef4444';
-
-                        // Show multiplier in sup
-                        boostEl.style.display = 'inline';
-                        boostEl.textContent = `x${fareData.boost_multiplier}`;
-                    } else {
-                        // No boost
-                        originalFareEl.style.display = 'none';
-                        finalFareEl.textContent = `Rs ${fareData.total_fare}`;
-                        finalFareEl.style.color = ''; // default
-                        boostEl.style.display = 'none';
-                    }
-                }
-            }
+        window.assignDriver = function(driverId) {
+            if (!matchingDrivers().some(driver => String(driver.id) === String(driverId))) return;
+            driverIdInput.value = driverId;
+            driverIdInput.dispatchEvent(new Event('change'));
         };
 
         // =============================================
         // Reset booking form after a successful assign
         // =============================================
         function resetBookingForm() {
+            fareReady = false;
+            ++fareRequest;
             ['pickup-location', 'destination', 'passenger_name', 'passenger_phone']
                 .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
 
@@ -1888,7 +1818,7 @@
 
         const CAN_REASSIGN_RIDE = @json(auth()->user()->can('reassign ride'));
 
-        function openEditRideModal(rideId, status, pickup, dropoff, type, queue, fare, driverName) {
+        function openEditRideModal(rideId, status, pickup, dropoff, type, queue, fare, driverName, vehicleTypeId) {
             editRideIdEl.value = rideId;
             editRideStatusEl.value = status;
 
@@ -1933,7 +1863,10 @@
                 editAssignDriverSelect.replaceChildren(new Option(isActiveSwap ? 'Keep current driver' : 'Leave unassigned', ''));
                 if (isActiveSwap) editAssignDriverSelect.add(new Option('Nearest available driver', 'nearest'));
                 drivers
-                    .filter(d => d.status === 'available' && Boolean(d.is_delivery) === isDelivery)
+                    .filter(d => d.status === 'available' && (isDelivery
+                        ? d.is_delivery
+                        : d.is_taxi_driver && (!vehicleTypeId || String(d.vehicle_type_id) === vehicleTypeId)))
+                    .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
                     .forEach(d => editAssignDriverSelect.add(new Option(`${d.name} (#${d.id}) - ${d.vehicle}`, d.id)));
             } else {
                 editAssignDriverField.style.display = 'none';
@@ -1952,7 +1885,7 @@
         document.getElementById('queue-table-body').addEventListener('click', function (e) {
             const btn = e.target.closest('.queue-edit-btn');
             if (!btn) return;
-            openEditRideModal(btn.dataset.id, btn.dataset.status, btn.dataset.pickup, btn.dataset.dropoff, btn.dataset.type, btn.dataset.queue, btn.dataset.fare, btn.dataset.driver);
+            openEditRideModal(btn.dataset.id, btn.dataset.status, btn.dataset.pickup, btn.dataset.dropoff, btn.dataset.type, btn.dataset.queue, btn.dataset.fare, btn.dataset.driver, btn.dataset.vehicleType);
         });
 
         document.getElementById('editRideCancelBtn').addEventListener('click', closeEditRideModal);

@@ -110,6 +110,7 @@ class RideController extends Controller
                 ->latest('accepted_at')
                 ->first();
             if ($active) {
+                $active->passenger_name = $active->booking_passenger_name;
                 $active->assigned_by_admin = $active->status_updated_by_role === 'admin' && $active->status === 'accepted';
                 $active->type = $active->ride_type === 'parcel' ? 'parcel' : 'taxi_ride';
                 return response()->json(['rides' => [], 'active_ride' => $active], 200);
@@ -177,6 +178,7 @@ class RideController extends Controller
                 ->first();
 
             if ($assignedRide) {
+                $assignedRide->passenger_name = $assignedRide->booking_passenger_name;
                 $assignedRide->boost_multiplier = 1.0;
                 $assignedRide->is_boost = false;
                 $assignedRide->final_fare = $assignedRide->total_fare;
@@ -403,6 +405,7 @@ class RideController extends Controller
             //     ], Response::HTTP_NOT_FOUND);
             // }
 
+            $ride->passenger_name = $ride->booking_passenger_name;
             $isRideAccepted = $ride->status == 'accepted' ? true : false;
 
             return response()->json([

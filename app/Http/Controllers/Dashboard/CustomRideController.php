@@ -7,6 +7,7 @@ use App\Http\Controllers\Dashboard\Concerns\HasQueuePresets;
 use App\Models\RestaurantOrder;
 use App\Models\Ride;
 use App\Models\User;
+use App\Models\VehicleType;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -23,13 +24,7 @@ class CustomRideController extends Controller
     {
         $this->authorize('view custom rides');
         try {
-            $driver = User::role('driver')
-                ->acceptingJobs()
-                ->where('driver_status', 'available') // only online + available drivers
-                ->whereHas('driverVehicle')          // must have a vehicle
-                ->inRandomOrder()                    // randomize
-                ->with('driverVehicle')              // eager load vehicle info
-                ->first();
+            $vehicleTypes = VehicleType::where('is_delivery', '0')->orderBy('name')->get(['id', 'name']);
 
             $dispatch = $this->getDispatchSnapshot();
             $rides = collect();
@@ -37,7 +32,7 @@ class CustomRideController extends Controller
             [$queuePresets, $lastQueueFilters] = $this->loadQueuePresets('rides');
 
             return view('dashboard.custom-rides.index', array_merge(
-                compact('rides', 'driver', 'queuePresets', 'lastQueueFilters'),
+                compact('rides', 'vehicleTypes', 'queuePresets', 'lastQueueFilters'),
                 $dispatch
             ));
         } catch (\Throwable $th) {
@@ -108,6 +103,7 @@ class CustomRideController extends Controller
                     // delivery jobs at all, reused here so the dispatch queue only
                     // ever offers a delivery-capable driver for a delivery job.
                     'is_delivery' => $driver->hasRole('rider'),
+                    'is_taxi_driver' => $driver->hasRole('driver'),
                     // Admin-assigned at onboarding (Live Ops brief Task 1) -- not
                     // derived from GPS. Null until someone sets it via the driver
                     // detail page; the UI buckets these under "Unassigned".
@@ -293,8 +289,9 @@ class CustomRideController extends Controller
             'dropoff'   => $geocoder->reverseGeocode($ride->dropoff_latitude, $ride->dropoff_longitude)
                             ?? $ride->dropoff_latitude . ', ' . $ride->dropoff_longitude,
             'driver'    => $ride->driver->name ?? null,
-            'passenger' => $ride->passenger->name ?? null,
+            'passenger' => $ride->booking_passenger_name ?? $ride->passenger?->name,
             'passenger_id' => $ride->passenger_id,
+            'vehicle_type_id' => $ride->vehicle_type_id,
             'phone'     => $ride->passenger->phone ?? null,
             'status'    => $ride->status,
             'queue'     => $queue,
@@ -391,14 +388,27 @@ class CustomRideController extends Controller
                 'errors' => $validator->errors()
             ], Response::HTTP_BAD_REQUEST);
         }
+        $assignedDriverId = $request->driver_id_input;
+        $driver = User::role('driver')->whereHas('driverVehicle', function ($vehicle) use ($request) {
+            $vehicle->where('vehicle_type_id', $request->vehicle_type_id)
+                ->whereHas('vehicleType', fn ($type) => $type->where('is_delivery', '0'));
+        })->find($request->driver_id);
+        if (!$driver || ($assignedDriverId && (int) $assignedDriverId !== $driver->id)) {
+            return response()->json(['message' => 'Select a taxi driver registered for this vehicle type.'], 422);
+        }
+
+        if ($assignedDriverId && (
+            $driver->isOffline()
+            || (\App\Services\DispatchSettingsService::driverVerificationEnabled() && $driver->driverVerification?->status !== 'approved')
+            || \App\Services\TaxiBalanceService::isOverLimit($driver->id)
+            || Ride::where('driver_id', $driver->id)->whereIn('ride_type', ['ride', 'parcel'])
+                ->whereIn('status', ['accepted', 'en_route', 'arrived', 'started'])->exists()
+        )) {
+            return response()->json(['message' => 'This driver cannot receive a new ride. Check their availability, verification, active rides and outstanding balance.'], 422);
+        }
+
         try {
             DB::beginTransaction();
-            $driver = User::find($request->driver_id);
-            if (!$driver) {
-                return response()->json([
-                    'message' => 'Selected driver is not valid.'
-                ], Response::HTTP_BAD_REQUEST);
-            }
 
             // Check existing user by phone (email is optional/no longer collected from
             // the admin-assign form, so only match on it when the caller actually sent one)
@@ -474,6 +484,7 @@ class CustomRideController extends Controller
             if($request->driver_id_input){
                 $ride = new Ride();
                 $ride->passenger_id = $passenger->id;
+                $ride->booking_passenger_name = $request->passenger_name;
                 // Keep the assignment requested so get-rides exposes it to the selected driver.
                 $ride->driver_id = $request->driver_id_input;
                 $ride->vehicle_type_id = $request->vehicle_type_id;
@@ -499,6 +510,7 @@ class CustomRideController extends Controller
             }else {
                 $ride = new Ride();
                 $ride->passenger_id = $passenger->id;
+                $ride->booking_passenger_name = $request->passenger_name;
                 $ride->driver_id = null; // No driver assigned yet
                 $ride->vehicle_type_id = $request->vehicle_type_id;
                 $ride->promo_code_id = $request->promo_code_id;
@@ -529,6 +541,12 @@ class CustomRideController extends Controller
                     broadcast(new \App\Events\RideStatusUpdated($ride));
                 } catch (\Throwable $e) {
                     Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                }
+
+                try {
+                    broadcast(new \App\Events\NewRideRequested($ride, $driver->id));
+                } catch (\Throwable $e) {
+                    Log::error('Manual ride request broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
                 }
 
                 try {

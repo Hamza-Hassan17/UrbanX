@@ -868,7 +868,7 @@ class Batch3Test extends TestCase
         $type = $this->vehicleType(false);
         $driver = $this->makeDriver($type);
         $customer = $this->makeUser('user');
-        $staff = $this->makeAdmin(['rides'], ['assign ride']);
+        $staff = $this->makeAdmin(['rides'], ['assign ride', 'view custom rides']);
         $level = \Illuminate\Support\Facades\DB::transactionLevel();
         $broadcasts = [];
         \Illuminate\Support\Facades\Event::listen(\App\Events\RideStatusUpdated::class, function ($event) use (&$broadcasts) {
@@ -879,17 +879,37 @@ class Batch3Test extends TestCase
             ];
         });
 
-        $rideId = $this->actingAs($staff)->postJson(route('dashboard.custom-rides.store'), [
+        $requests = [];
+        \Illuminate\Support\Facades\Event::listen(\App\Events\NewRideRequested::class, function ($event) use (&$requests) {
+            $requests[] = [\Illuminate\Support\Facades\DB::transactionLevel(), $event->broadcastOn()->name, $event->broadcastWith()];
+        });
+
+        $payload = [
             'vehicle_type_id' => $type->id, 'driver_id' => $driver->id, 'driver_id_input' => $driver->id,
             'pickup_latitude' => '10', 'pickup_longitude' => '10',
             'dropoff_latitude' => '10.01', 'dropoff_longitude' => '10.01',
             'distance_km' => '1', 'subtotal' => '300', 'discount_amount' => '0', 'total_fare' => '300',
-            'passenger_name' => $customer->name, 'passenger_phone' => $customer->phone,
-        ])->assertOk()->json('ride_id');
+            'passenger_name' => 'Guest Passenger', 'passenger_phone' => $customer->phone,
+        ];
+        $otherType = $this->vehicleType(false);
+        $this->actingAs($staff)->postJson(route('dashboard.custom-rides.store'), array_replace($payload, [
+            'vehicle_type_id' => $otherType->id,
+        ]))->assertUnprocessable();
+        $rideId = $this->postJson(route('dashboard.custom-rides.store'), $payload)->assertOk()->json('ride_id');
 
         $this->assertSame([[$level, $rideId, ['private-ride.' . $rideId, 'private-driver.' . $driver->id]]], $broadcasts);
+        $this->assertCount(1, $requests);
+        $this->assertSame($level, $requests[0][0]);
+        $this->assertSame('private-driver.' . $driver->id, $requests[0][1]);
+        $this->assertSame($rideId, $requests[0][2]['ride_id']);
+        $this->assertSame('Guest Passenger', $requests[0][2]['passenger_name']);
+        $this->assertSame($customer->id, (int) Ride::findOrFail($rideId)->passenger_id);
+        $this->assertSame($customer->name, $customer->fresh()->name);
+        $queue = $this->getJson(route('dashboard.custom-rides.queue'))->assertOk()->json('rides');
+        $this->assertSame('Guest Passenger', collect($queue)->firstWhere('id', $rideId)['passenger']);
         Sanctum::actingAs($driver, ['*']);
-        $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $rideId);
+        $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $rideId)
+            ->assertJsonPath('rides.0.passenger_name', 'Guest Passenger');
     }
 
     public function test_admin_can_create_finance_account_and_see_validation_errors(): void

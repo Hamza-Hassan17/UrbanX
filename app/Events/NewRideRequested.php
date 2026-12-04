@@ -44,6 +44,7 @@ class NewRideRequested implements ShouldBroadcastNow
     {
         return [
             'ride_id' => $this->ride->id,
+            'passenger_name' => $this->ride->booking_passenger_name,
             'vehicle_type_id' => $this->ride->vehicle_type_id,
             'pickup' => [
                 'latitude' => $this->ride->pickup_latitude,
