@@ -34,6 +34,16 @@ class DashboardPhase3Test extends TestCase
         return $user;
     }
 
+    public function test_browser_diagnostics_can_be_enabled_and_disabled_for_a_session(): void
+    {
+        $url = route('dashboard');
+        $script = 'https://cdn.jsdelivr.net/npm/eruda';
+        $this->actingAs($this->makeUser(['rides']))->get($url)->assertOk()->assertDontSee($script);
+        $this->get($url . '?eruda=1')->assertOk()->assertSee($script)->assertSessionHas('browser_diagnostics');
+        $this->get($url)->assertOk()->assertSee($script);
+        $this->get($url . '?eruda=0')->assertOk()->assertDontSee($script)->assertSessionMissing('browser_diagnostics');
+    }
+
     public function test_rides_workspace_dashboard_shows_ride_kpis_not_platform_content(): void
     {
         $user = $this->makeUser(['rides']);
