@@ -23,9 +23,6 @@ class CustomRideController extends Controller
     {
         $this->authorize('view custom rides');
         try {
-            // Taxi drivers only -- delivery riders (Rider app) aren't offered rides.
-            $drivers = $this->getDriverMapData()->reject(fn ($d) => $d['is_delivery'])->values();
-
             $driver = User::role('driver')
                 ->acceptingJobs()
                 ->where('driver_status', 'available') // only online + available drivers
@@ -35,11 +32,12 @@ class CustomRideController extends Controller
                 ->first();
 
             $dispatch = $this->getDispatchSnapshot();
+            $rides = collect();
 
             [$queuePresets, $lastQueueFilters] = $this->loadQueuePresets('rides');
 
             return view('dashboard.custom-rides.index', array_merge(
-                compact('drivers', 'driver', 'queuePresets', 'lastQueueFilters'),
+                compact('rides', 'driver', 'queuePresets', 'lastQueueFilters'),
                 $dispatch
             ));
         } catch (\Throwable $th) {
@@ -86,7 +84,7 @@ class CustomRideController extends Controller
         // typing a real driver's ID that happens to have no vehicle yet gives
         // the misleading "No driver found with ID: x". They still can't be
         // assigned a ride (no vehicle_type_id), but the UI can now say why.
-        return User::with('driverVehicle.vehicleType', 'profile:id,user_id,city')
+        return User::with('roles', 'driverVehicle.vehicleType', 'profile:id,user_id,city')
             ->role(['driver', 'rider'])
             ->get()
             ->map(function ($driver) {
@@ -268,19 +266,10 @@ class CustomRideController extends Controller
             'cancelled' => Ride::where('ride_type', 'ride')->whereDate('cancelled_at', today())->where('status', 'cancelled')->count(),
         ];
 
-        $rides = Ride::where('ride_type', 'ride')
-            ->with(['driver:id,name', 'passenger:id,name,phone'])
-            ->whereIn('status', array_merge($activeStatuses, ['completed', 'cancelled']))
-            ->latest('requested_at')
-            ->take(50)
-            ->get()
-            ->map(fn ($ride) => $this->queueRow($ride, app(\App\Services\GeocodingService::class)));
-
         return [
             'driverAvailableCount' => $driverAvailableCount,
             'driverBusyCount'      => $driverBusyCount,
             'rideCounts'           => $rideCounts,
-            'rides'                => $rides,
             // Live driver markers on the dispatch map.
             'drivers'              => $this->getDriverMapData()->reject(fn ($d) => $d['is_delivery'])->values(),
         ];
