@@ -131,6 +131,6 @@ class DriverBalanceController extends Controller
 
         return $cleared
             ? back()->with('success', 'Test balance cleared and recorded in the ledger.')
-            : back()->withErrors(['confirm_balance' => 'The outstanding balance changed. Review the current amount and try again.'])->withInput();
+            : back()->withErrors(['confirm_balance' => 'The amount you entered does not match a positive outstanding balance. Check the current amount shown below and try again.'])->withInput();
     }
 }

@@ -55,11 +55,12 @@
                         <div class="card-body">
                             <h5>{{ __('Clear Test Balance') }}</h5>
                             <p>{{ __('Use for test balances only. This records a ledger adjustment.') }}</p>
+                            <p>{{ __('Current amount to confirm') }} <strong>{{ number_format($currentBalance, 2, '.', '') }}</strong></p>
                             <form method="POST" action="{{ route('dashboard.driver-balances.clear-test-balance', $driver->id) }}">
                                 @csrf
                                 <label for="confirm_balance" class="form-label">{{ __('Enter the full outstanding amount to confirm') }}</label>
                                 <input class="form-control mb-2" id="confirm_balance" name="confirm_balance" type="number" step="0.01" min="0.01" required
-                                    placeholder="{{ number_format($currentBalance, 2, '.', '') }}">
+                                    value="{{ old('confirm_balance') }}">
                                 @error('confirm_balance')<p class="text-danger">{{ $message }}</p>@enderror
                                 <label for="reason" class="form-label">{{ __('Reason') }}</label>
                                 <textarea class="form-control mb-2" id="reason" name="reason" maxlength="500" required>{{ old('reason') }}</textarea>
