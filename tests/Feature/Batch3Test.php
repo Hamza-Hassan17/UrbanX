@@ -865,6 +865,30 @@ class Batch3Test extends TestCase
         $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $rideId);
     }
 
+    public function test_admin_can_create_finance_account_and_see_validation_errors(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        Role::findOrCreate('finance', 'web');
+        $admin = $this->makeAdmin(['platform'], ['create user', 'view admin user']);
+        $page = route('dashboard.admin-users.index');
+        $payload = [
+            'first_name' => 'Test', 'last_name' => 'Finance',
+            'email' => 'finance-' . uniqid() . '@example.com',
+            'role' => 'finance', 'from_admin_users' => '1',
+        ];
+
+        $this->actingAs($admin)->from($page)->post(route('dashboard.user.store'), $payload + [
+            'password' => 'weak', 'confirm-password' => 'weak',
+        ])->assertRedirect($page)->assertSessionHasErrors('password')
+            ->assertSessionHas('reopen_add_user', true)->assertSessionMissing('_old_input.password');
+
+        $this->post(route('dashboard.user.store'), $payload + [
+            'password' => 'TestFinance#129', 'confirm-password' => 'TestFinance#129',
+        ])->assertRedirect($page);
+        $this->assertTrue(User::where('email', $payload['email'])->firstOrFail()->hasRole('finance'));
+        $this->get($page)->assertOk()->assertSee($payload['email']);
+    }
+
     // ------------------------------------------------- Part 4: online/offline
 
     public function test_go_online_offline_and_offline_driver_gets_no_jobs(): void

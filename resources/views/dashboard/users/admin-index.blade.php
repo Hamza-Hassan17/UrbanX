@@ -391,6 +391,9 @@
                 $("#addUserBtn").prop("disabled", true); // Disable button
                 $("#addUserLoader").removeClass("d-none"); // Show spinner
             });
+            @if (session('reopen_add_user'))
+                bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('offcanvasAddUser')).show();
+            @endif
 
             $("#editUserForm").on("submit", function() {
                 $("#editUserBtn").prop("disabled", true); // Disable button

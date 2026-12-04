@@ -6,10 +6,13 @@
     <div class="offcanvas-body mx-0 flex-grow-0 p-6 h-100">
         <form class="add-new-user pt-0" id="addNewUserForm" method="POST" action="{{route('dashboard.user.store')}}">
             @csrf
+            @if (request()->routeIs('dashboard.admin-users.index'))
+                <input type="hidden" name="from_admin_users" value="1">
+            @endif
             <div class="mb-6">
                 <label class="form-label" for="first_name">{{ __('First Name') }}</label>
                 <input type="text" class="form-control @error('first_name') is-invalid @enderror" id="first_name" placeholder="i.e. John" name="first_name"
-                    aria-label="John Doe" required/>
+                    aria-label="John Doe" value="{{ session('reopen_add_user') ? old('first_name') : '' }}" required/>
                 @error('first_name')
                     <span class="invalid-feedback" role="alert">
                         {{ $message }}
@@ -19,7 +22,7 @@
             <div class="mb-6">
                 <label class="form-label" for="last_name">{{ __('Last Name') }}</label>
                 <input type="text" class="form-control @error('last_name') is-invalid @enderror" id="last_name" placeholder="i.e. Doe" name="last_name"
-                    aria-label="John Doe" required/>
+                    aria-label="John Doe" value="{{ session('reopen_add_user') ? old('last_name') : '' }}" required/>
                 @error('last_name')
                     <span class="invalid-feedback" role="alert">
                         {{ $message }}
@@ -29,7 +32,7 @@
             <div class="mb-6">
                 <label class="form-label" for="email">{{ __('Email') }}</label>
                 <input type="email" id="email" class="form-control @error('email') is-invalid @enderror" placeholder="i.e. john.doe@example.com"
-                    aria-label="john.doe@example.com" name="email" required/>
+                    aria-label="john.doe@example.com" name="email" value="{{ session('reopen_add_user') ? old('email') : '' }}" required/>
                 @error('email')
                     <span class="invalid-feedback" role="alert">
                         {{ $message }}
@@ -67,10 +70,10 @@
             <div class="mb-6">
                 <label class="form-label" for="user-role">{{ __('User Role') }}</label>
                 <select id="user-role" name="role" class="select2 form-select @error('role') is-invalid @enderror" required>
-                    <option value="" selected disabled>{{ __('Select Role') }}</option>
+                    <option value="" disabled @selected(!session('reopen_add_user') || !old('role'))>{{ __('Select Role') }}</option>
                     @if (isset($roles) && count($roles) > 0)
                         @foreach ($roles as $role)
-                            <option value="{{ $role->name }}">{{ Str::title(str_replace('-', ' ', $role->name)) }}
+                            <option value="{{ $role->name }}" @selected(session('reopen_add_user') && old('role') === $role->name)>{{ Str::title(str_replace('-', ' ', $role->name)) }}
                             </option>
                         @endforeach
                     @endif

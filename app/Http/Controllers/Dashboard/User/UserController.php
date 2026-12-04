@@ -149,7 +149,10 @@ class UserController extends Controller
         ]);
 
         if ($validate->fails()) {
-            return back()->withErrors($validate)->withInput($request->all())->with('error', 'Validation Error!');
+            return back()->withErrors($validate)
+                ->withInput($request->only(['first_name', 'last_name', 'email', 'role']))
+                ->with('reopen_add_user', true)
+                ->with('error', $validate->errors()->first());
         }
 
         try {
@@ -183,7 +186,9 @@ class UserController extends Controller
 
             DB::commit();
 
-            return redirect()->route('dashboard.user.index')->with('success', 'User created successfully');
+            $destination = $request->boolean('from_admin_users') ? 'dashboard.admin-users.index' : 'dashboard.user.index';
+
+            return redirect()->route($destination)->with('success', 'User created successfully');
         } catch (\Throwable $th) {
             // throw $th;
             DB::rollback();
