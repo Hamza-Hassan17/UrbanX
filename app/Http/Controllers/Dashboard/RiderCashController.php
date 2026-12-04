@@ -72,7 +72,7 @@ class RiderCashController extends Controller
 
         $validator = Validator::make($request->all(), [
             'amount' => 'required|numeric|min:0.01',
-            'method' => 'required|string|max:255',
+            'method' => 'required|string|max:255|not_in:' . RiderCashService::TEST_ADJUSTMENT,
             'note' => 'nullable|string|max:500',
         ]);
 

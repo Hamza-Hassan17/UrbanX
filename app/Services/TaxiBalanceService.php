@@ -35,7 +35,7 @@ class TaxiBalanceService
     {
         return DB::transaction(function () use ($driverId, $commissionPlusSst, $referenceType, $referenceId) {
             $driver = User::lockForUpdate()->find($driverId);
-            $balance = self::currentBalance($driverId);
+            $balance = RiderCashService::currentBalance($driverId, true);
             $entry = RiderCashLedger::create([
                 'rider_id' => $driverId,
                 'entry_type' => 'owed',

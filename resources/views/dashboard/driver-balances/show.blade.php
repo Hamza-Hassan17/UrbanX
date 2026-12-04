@@ -50,6 +50,25 @@
                         @endif
                     </div>
                 </div>
+                @if ($currentBalance > 0 && $driver->hasRole('driver') && auth()->user()->hasRole('super-admin'))
+                    <div class="card mb-6">
+                        <div class="card-body">
+                            <h5>{{ __('Clear Test Balance') }}</h5>
+                            <p>{{ __('Use for test balances only. This records a ledger adjustment.') }}</p>
+                            <form method="POST" action="{{ route('dashboard.driver-balances.clear-test-balance', $driver->id) }}">
+                                @csrf
+                                <label for="confirm_balance" class="form-label">{{ __('Enter the full outstanding amount to confirm') }}</label>
+                                <input class="form-control mb-2" id="confirm_balance" name="confirm_balance" type="number" step="0.01" min="0.01" required
+                                    placeholder="{{ number_format($currentBalance, 2, '.', '') }}">
+                                @error('confirm_balance')<p class="text-danger">{{ $message }}</p>@enderror
+                                <label for="reason" class="form-label">{{ __('Reason') }}</label>
+                                <textarea class="form-control mb-2" id="reason" name="reason" maxlength="500" required>{{ old('reason') }}</textarea>
+                                @error('reason')<p class="text-danger">{{ $message }}</p>@enderror
+                                <button type="submit" class="btn btn-outline-danger w-100">{{ __('Clear Test Balance') }}</button>
+                            </form>
+                        </div>
+                    </div>
+                @endif
             </div>
             <div class="col-md-8">
                 <div class="card">
@@ -73,7 +92,9 @@
                                     <tr>
                                         <td>{{ $entry->created_at->format('d M, Y h:i A') }}</td>
                                         <td>
-                                            @if ($entry->entry_type === 'owed')
+                                            @if ($entry->method === \App\Services\RiderCashService::TEST_ADJUSTMENT)
+                                                <span class="badge bg-label-info">{{ __('Test balance adjustment') }}</span>
+                                            @elseif ($entry->entry_type === 'owed')
                                                 <span class="badge bg-label-danger">{{ __('Owed') }}</span>
                                             @elseif ($entry->entry_type === 'collected')
                                                 <span class="badge bg-label-success">{{ __('Collected') }}</span>
@@ -83,7 +104,13 @@
                                         </td>
                                         <td>{{ $entry->entry_type === 'settled' ? '-' : '+' }}{{ \App\Helpers\Helper::formatCurrency($entry->amount) }}</td>
                                         <td>{{ \App\Helpers\Helper::formatCurrency($entry->balance_after) }}</td>
-                                        <td>{{ $entry->method ?? ($entry->reference_type ? class_basename($entry->reference_type) . ' #' . $entry->reference_id : '--') }}</td>
+                                        <td>
+                                            @if ($entry->method === \App\Services\RiderCashService::TEST_ADJUSTMENT)
+                                                {{ $entry->note }}
+                                            @else
+                                                {{ $entry->method ?? ($entry->reference_type ? class_basename($entry->reference_type) . ' #' . $entry->reference_id : '--') }}
+                                            @endif
+                                        </td>
                                         <td>{{ $entry->recordedBy->name ?? '--' }}</td>
                                     </tr>
                                 @empty

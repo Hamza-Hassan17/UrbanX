@@ -92,7 +92,7 @@ class DriverBalanceController extends Controller
 
         $validator = Validator::make($request->all(), [
             'amount' => 'required|numeric|min:0.01',
-            'method' => 'required|string|max:255',
+            'method' => 'required|string|max:255|not_in:' . RiderCashService::TEST_ADJUSTMENT,
             'note' => 'nullable|string|max:500',
         ]);
 
@@ -114,5 +114,23 @@ class DriverBalanceController extends Controller
             Log::error('Record Settlement Failed', ['error' => $th->getMessage()]);
             return redirect()->back()->with('error', 'Something went wrong! Please try again later');
         }
+    }
+
+    public function clearTestBalance(Request $request, string $driverId)
+    {
+        abort_unless($request->user()->hasRole('super-admin'), 403);
+
+        $data = $request->validate([
+            'confirm_balance' => 'required|numeric|min:0.01',
+            'reason' => 'required|string|max:500',
+        ]);
+
+        $cleared = RiderCashService::clearTestBalance(
+            (int) $driverId, (float) $data['confirm_balance'], $data['reason'], $request->user()->id
+        );
+
+        return $cleared
+            ? back()->with('success', 'Test balance cleared and recorded in the ledger.')
+            : back()->withErrors(['confirm_balance' => 'The outstanding balance changed. Review the current amount and try again.'])->withInput();
     }
 }

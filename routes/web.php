@@ -394,6 +394,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('driver-balances/{driverId}', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'show'])->name('driver-balances.show');
             Route::post('driver-balances/{driverId}/settle', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'recordSettlement'])->name('driver-balances.settle');
             Route::post('driver-balances/{driverId}/remind', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'sendReminder'])->name('driver-balances.remind');
+            Route::post('driver-balances/{driverId}/clear-test-balance', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'clearTestBalance'])->name('driver-balances.clear-test-balance');
         });
     });
 

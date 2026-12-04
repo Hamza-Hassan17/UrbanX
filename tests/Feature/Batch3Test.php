@@ -64,6 +64,33 @@ class Batch3Test extends TestCase
         $this->pushes[] = ['title' => $title, 'users' => $ids];
     }
 
+    public function test_only_super_admin_can_clear_the_confirmed_test_balance(): void
+    {
+        $driver = $this->makeUser('driver');
+        $staff = $this->makeAdmin(['rides'], ['manage driver balances']);
+        $superAdmin = $this->makeUser('super-admin');
+        $ledger = \App\Services\TaxiBalanceService::recordOwed($driver->id, 52270.97, Ride::class, 1);
+        $url = route('dashboard.driver-balances.clear-test-balance', $driver->id);
+        $data = ['confirm_balance' => '52270.97', 'reason' => 'Clear test runs'];
+
+        $this->actingAs($staff)->post($url, $data)->assertForbidden();
+        $this->actingAs($superAdmin)->post($url, ['confirm_balance' => '8000'] + $data)
+            ->assertSessionHasErrors('confirm_balance');
+        $this->post($url, ['reason' => ''] + $data)->assertSessionHasErrors('reason');
+        $this->post($url, $data)->assertSessionHas('success');
+        $this->post($url, $data)->assertSessionHasErrors('confirm_balance');
+
+        $this->assertSame(0.0, \App\Services\TaxiBalanceService::currentBalance($driver->id));
+        $this->assertFalse(\App\Services\TaxiBalanceService::isOverLimit($driver->id));
+        $this->assertSame('owed', $ledger->fresh()->entry_type);
+        $entries = \App\Models\RiderCashLedger::where('rider_id', $driver->id)->orderBy('id')->get();
+        $this->assertCount(2, $entries);
+        $this->assertSame(52270.97, (float) $entries->last()->amount);
+        $this->assertSame('test_balance_adjustment', $entries->last()->method);
+        $this->assertSame('Clear test runs', $entries->last()->note);
+        $this->assertEquals($superAdmin->id, $entries->last()->recorded_by);
+    }
+
     // ------------------------------------------------------------ helpers
 
     private function makeUser(string $role, array $attributes = []): User
