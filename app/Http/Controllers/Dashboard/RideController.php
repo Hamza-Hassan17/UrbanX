@@ -458,6 +458,11 @@ class RideController extends Controller
 
             if ($assignedDriver && $ride->ride_type === 'ride') {
                 DB::afterCommit(function () use ($ride, $assignedDriver) {
+                    if ($ride->status === 'requested') {
+                        \App\Services\ManualTaxiAssignment::announce($ride, $assignedDriver);
+                        return;
+                    }
+
                     $current = $ride->fresh();
                     if (!$current || (int) $current->driver_id !== (int) $assignedDriver->id
                         || $current->status !== $ride->status) {
@@ -467,13 +472,6 @@ class RideController extends Controller
                         broadcast(new \App\Events\RideStatusUpdated($current));
                     } catch (\Throwable $e) {
                         Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                    }
-                    if ($ride->status === 'requested') {
-                        try {
-                            broadcast(new \App\Events\NewRideRequested($current, (int) $current->driver_id));
-                        } catch (\Throwable $e) {
-                            Log::warning('Taxi reassignment offer broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                        }
                     }
                     try {
                         app('notificationService')->notifyUsers(

@@ -3,6 +3,7 @@
 namespace App\Events;
 
 use App\Models\Ride;
+use App\Services\ManualTaxiAssignment;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -42,6 +43,9 @@ class NewRideRequested implements ShouldBroadcastNow
 
     public function broadcastWith()
     {
+        $expiry = ManualTaxiAssignment::isManualTaxi($this->ride) && (int) $this->ride->driver_id === $this->driverId
+            ? ManualTaxiAssignment::expiresAt($this->ride) : null;
+
         return [
             'ride_id' => $this->ride->id,
             'passenger_name' => $this->ride->booking_passenger_name,
@@ -59,6 +63,9 @@ class NewRideRequested implements ShouldBroadcastNow
             'total_fare' => $this->ride->total_fare !== null ? (float) $this->ride->total_fare : null,
             'customer_total_fare' => $this->ride->customer_total_fare,
             'requested_at' => $this->ride->requested_at?->toIso8601String(),
-        ];
+        ] + ($expiry ? [
+            'offer_expires_at' => $expiry->toIso8601String(),
+            'offer_seconds_remaining' => max(0, $expiry->timestamp - now()->timestamp),
+        ] : []);
     }
 }

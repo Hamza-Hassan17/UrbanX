@@ -865,6 +865,7 @@ class Batch3Test extends TestCase
 
     public function test_manual_taxi_assignment_broadcasts_only_after_the_ride_is_saved(): void
     {
+        $this->freezeSecond();
         // Bike can be enabled for deliveries and still be booked as a taxi.
         $type = $this->vehicleType(true);
         $driver = $this->makeDriver($type);
@@ -911,12 +912,14 @@ class Batch3Test extends TestCase
         ]))->assertUnprocessable();
         $rideId = $this->postJson(route('dashboard.custom-rides.store'), $payload)->assertOk()->json('ride_id');
 
-        $this->assertSame([[$level, $rideId, ['private-ride.' . $rideId, 'private-driver.' . $driver->id]]], $broadcasts);
+        $this->assertSame([[$level, $rideId, ['private-ride.' . $rideId]]], $broadcasts);
         $this->assertCount(1, $requests);
         $this->assertSame($level, $requests[0][0]);
         $this->assertSame('private-driver.' . $driver->id, $requests[0][1]);
         $this->assertSame($rideId, $requests[0][2]['ride_id']);
         $this->assertSame('Guest Passenger', $requests[0][2]['passenger_name']);
+        $this->assertSame(90, $requests[0][2]['offer_seconds_remaining']);
+        $this->assertNotContains('New Ride Assigned', array_column($this->pushes, 'title'));
         $this->assertSame($customer->id, (int) Ride::findOrFail($rideId)->passenger_id);
         $this->assertSame($customer->name, $customer->fresh()->name);
         $queue = $this->getJson(route('dashboard.custom-rides.queue'))->assertOk()->json('rides');
@@ -945,6 +948,87 @@ class Batch3Test extends TestCase
             ->assertJsonPath('ride.status', 'accepted');
         $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('active_ride.id', $rideId);
         $this->assertSame(1, RideOffer::where('ride_id', $rideId)->where('status', 'accepted')->count());
+    }
+
+    public function test_driver_offer_channel_authorizes_the_owner_bearer_token(): void
+    {
+        config([
+            'broadcasting.default' => 'pusher',
+            'broadcasting.connections.pusher.key' => 'test-key',
+            'broadcasting.connections.pusher.secret' => 'test-secret',
+            'broadcasting.connections.pusher.app_id' => 'test-app',
+        ]);
+        $driver = $this->makeUser('driver');
+        $other = $this->makeUser('driver');
+        $payload = ['socket_id' => '123.456', 'channel_name' => 'private-driver.' . $driver->id];
+
+        $this->postJson('/api/broadcasting/auth', $payload)->assertUnauthorized();
+        $this->postJson('/api/broadcasting/auth', $payload, [
+            'Authorization' => 'Bearer ' . $other->createToken('test')->plainTextToken,
+        ])->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $this->postJson('/api/broadcasting/auth', $payload, [
+            'Authorization' => 'Bearer ' . $driver->createToken('test')->plainTextToken,
+        ])->assertOk()->assertJsonStructure(['auth']);
+    }
+
+    public function test_private_realtime_channel_families_authorize_only_their_audience(): void
+    {
+        config([
+            'broadcasting.default' => 'pusher',
+            'broadcasting.connections.pusher.key' => 'test-key',
+            'broadcasting.connections.pusher.secret' => 'test-secret',
+            'broadcasting.connections.pusher.app_id' => 'test-app',
+        ]);
+        $customer = $this->makeUser('user');
+        $type = $this->vehicleType(false);
+        $driver = $this->makeDriver($type);
+        $rider = $this->makeUser('rider');
+        $outsider = $this->makeUser('user');
+        $staff = $this->makeUser('operator');
+        $staff->givePermissionTo(Permission::findOrCreate('view support requests', 'web'));
+        $staff->givePermissionTo(Permission::findOrCreate('view custom rides', 'web'));
+        $partner = $this->makeRestaurant();
+        $ride = $this->makeRide($type, $customer, ['driver_id' => $driver->id]);
+        $delivery = $this->makeRide($this->vehicleType(true), $customer, ['driver_id' => $rider->id]);
+        $order = RestaurantOrder::create([
+            'restaurant_id' => $partner['restaurant']->id, 'customer_id' => $customer->id,
+            'ride_id' => $delivery->id, 'order_number' => 'AUTH-' . uniqid(),
+            'subtotal' => 300, 'total_price' => 300, 'delivery_lat' => '10', 'delivery_lang' => '10',
+            'payment_method' => 'cod', 'payment_status' => 'unpaid', 'status' => 'accepted',
+        ]);
+        $offer = RideOffer::create([
+            'ride_id' => $ride->id, 'driver_id' => $driver->id, 'status' => 'pending',
+            'proposed_price' => 300, 'eta_minutes' => 0, 'offered_at' => now(), 'expires_at' => now()->addMinute(),
+        ]);
+        $support = \App\Models\SupportRequest::create([
+            'driver_id' => $driver->id, 'source' => 'driver', 'subject' => 'Test', 'status' => 'pending',
+        ]);
+        $channels = [
+            'App.Models.User.' . $customer->id => [$customer],
+            'driver.' . $driver->id => [$driver],
+            'driver.' . $rider->id => [$rider],
+            'rider.' . $customer->id => [$customer],
+            'notifications.' . $customer->id => [$customer],
+            'ride.' . $ride->id => [$customer, $driver],
+            'ride-offer.' . $offer->id => [$driver, $customer],
+            'restaurant-order.' . $order->id => [$customer, $rider, $partner['owner']],
+            'restaurant-orders.' . $partner['restaurant']->id => [$partner['owner']],
+            'support-request.' . $support->id => [$driver, $staff],
+            'admin.live' => [$staff],
+            'dispatch-dashboard' => [$staff],
+            'staff-chat' => [$staff],
+        ];
+
+        foreach ($channels as $channel => $allowedUsers) {
+            $payload = ['socket_id' => '123.456', 'channel_name' => 'private-' . $channel];
+            foreach ($allowedUsers as $user) {
+                Sanctum::actingAs($user, ['*']);
+                $this->postJson('/api/broadcasting/auth', $payload)->assertOk()->assertJsonStructure(['auth']);
+            }
+            Sanctum::actingAs($outsider, ['*']);
+            $this->postJson('/api/broadcasting/auth', $payload)->assertForbidden();
+        }
     }
 
     public function test_manual_taxi_queue_distinguishes_declined_expired_and_cancelled_assignments(): void

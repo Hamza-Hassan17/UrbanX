@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Events\RideNoLongerAvailable;
 use App\Events\RideStatusUpdated;
+use App\Events\NewRideRequested;
 use App\Models\Ride;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -41,6 +43,36 @@ class ManualTaxiAssignment
         $ride->offer_seconds_remaining = $expiry ? max(0, $expiry->timestamp - now()->timestamp) : null;
 
         return $ride;
+    }
+
+    public static function announce(Ride $ride, User $driver): void
+    {
+        $current = $ride->fresh();
+        if (!$current || $current->status !== 'requested'
+            || (int) $current->driver_id !== (int) $driver->id
+            || self::expiresAt($current)?->isPast()) {
+            return;
+        }
+
+        $context = ['ride_id' => $current->id, 'driver_id' => $driver->id];
+        try {
+            if (in_array(config('broadcasting.default'), ['null', null], true)) {
+                Log::warning('Manual ride request broadcast disabled', $context);
+            } else {
+                event(new NewRideRequested($current, $driver->id));
+                Log::info('Manual ride request published', $context + ['broadcaster' => config('broadcasting.default')]);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Manual ride request broadcast failed', $context + ['error' => $e->getMessage()]);
+        }
+
+        try {
+            // The driver receives the offer event; ride subscribers receive the status separately.
+            event(new RideStatusUpdated($current, includeDriver: false));
+        } catch (\Throwable $e) {
+            Log::error('RideStatusUpdated broadcast failed', $context + ['error' => $e->getMessage()]);
+        }
+
     }
 
     public static function release(int $rideId, int $driverId, string $reason): bool

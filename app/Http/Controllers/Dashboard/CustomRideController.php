@@ -544,30 +544,7 @@ class CustomRideController extends Controller
             DB::commit();
 
             if ($ride->driver_id) {
-                try {
-                    broadcast(new \App\Events\RideStatusUpdated($ride));
-                } catch (\Throwable $e) {
-                    Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                }
-
-                try {
-                    broadcast(new \App\Events\NewRideRequested($ride, $driver->id));
-                } catch (\Throwable $e) {
-                    Log::error('Manual ride request broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                }
-
-                try {
-                    app('notificationService')->notifyUsers(
-                        [$driver],
-                        'New Ride Assigned',
-                        'You have been assigned a new ride by the admin.',
-                        'rides',
-                        $ride->id,
-                        'ride_details'
-                    );
-                } catch (\Throwable $e) {
-                    Log::warning('Manual ride assignment push failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
-                }
+                \App\Services\ManualTaxiAssignment::announce($ride, $driver);
             }
 
             return response()->json([

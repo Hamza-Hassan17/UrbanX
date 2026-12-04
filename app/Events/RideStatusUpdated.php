@@ -26,7 +26,7 @@ class RideStatusUpdated implements ShouldBroadcastNow
 
     public Ride $ride;
 
-    public function __construct(Ride $ride)
+    public function __construct(Ride $ride, private bool $includeDriver = true)
     {
         $this->ride = $ride;
     }
@@ -34,7 +34,7 @@ class RideStatusUpdated implements ShouldBroadcastNow
     public function broadcastOn()
     {
         $channels = [new PrivateChannel('ride.' . $this->ride->id)];
-        if ($this->ride->driver_id) {
+        if ($this->includeDriver && $this->ride->driver_id) {
             $channels[] = new PrivateChannel('driver.' . $this->ride->driver_id);
         }
 
