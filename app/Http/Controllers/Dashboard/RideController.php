@@ -222,7 +222,7 @@ class RideController extends Controller
 
         $validator = Validator::make($request->all(), [
             'ride_id' => 'required|exists:rides,id',
-            'status' => 'required|in:requested,accepted,en_route,arrived,started,completed,cancelled',
+            'status' => 'required|in:requested,accepted,en_route,arrived,started,completed,cancelled,no_driver_found',
             'pickup_latitude' => 'nullable|string',
             'pickup_longitude' => 'nullable|string',
             'dropoff_latitude' => 'nullable|string',
@@ -248,6 +248,11 @@ class RideController extends Controller
             DB::beginTransaction();
 
             $ride = Ride::lockForUpdate()->findOrFail($id);
+            if ($request->status === 'no_driver_found' && $ride->status !== 'no_driver_found') {
+                DB::rollBack();
+                return $wantsJson ? response()->json(['message' => 'The ride status has changed. Refresh the queue.'], 422)
+                    : back()->with('error', 'The ride status has changed. Refresh the queue.');
+            }
             $ride->status = $request->status;
 
             // Super admin can also correct pickup/dropoff on a dispatch/booked ride.
@@ -381,6 +386,15 @@ class RideController extends Controller
 
                 $assignedDriver = User::find($request->driver_id);
                 $ride->driver_id = $assignedDriver->id;
+                if ($ride->ride_type === 'ride' && $ride->status === 'requested') {
+                    $ride->requested_at = now();
+                    $ride->no_driver_found_at = null;
+                    $ride->cancelled_at = null;
+                    $ride->cancel_reason = null;
+                    $ride->accepted_at = null;
+                    $ride->arrived_at = null;
+                    $ride->started_at = null;
+                }
                 // Operator-traceability audit field (RBAC brief Task 4) -- this
                 // ride was organically requested by a customer, not created by an
                 // operator, so created_by would otherwise stay null forever even
@@ -432,6 +446,13 @@ class RideController extends Controller
                         broadcast(new \App\Events\RideStatusUpdated($ride));
                     } catch (\Throwable $e) {
                         Log::error('RideStatusUpdated broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                    }
+                    if ($ride->status === 'requested') {
+                        try {
+                            broadcast(new \App\Events\NewRideRequested($ride, (int) $ride->driver_id));
+                        } catch (\Throwable $e) {
+                            Log::warning('Taxi reassignment offer broadcast failed', ['ride_id' => $ride->id, 'error' => $e->getMessage()]);
+                        }
                     }
                 });
 

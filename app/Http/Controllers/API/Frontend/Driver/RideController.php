@@ -10,6 +10,7 @@ use App\Models\RestaurantOrder;
 use App\Models\RideDriverLog;
 use App\Models\RideLocationPing;
 use App\Models\RideOffer;
+use App\Services\ManualTaxiAssignment;
 use App\Models\User;
 use App\Models\VehicleType;
 use App\Services\FareBreakdownService;
@@ -177,15 +178,23 @@ class RideController extends Controller
                 ->latest('requested_at')
                 ->first();
 
+            if ($assignedRide && $assignedRide->ride_type === 'ride' && $assignedRide->created_by
+                && ManualTaxiAssignment::expiresAt($assignedRide)?->isPast()) {
+                ManualTaxiAssignment::release($assignedRide->id, $driver->id, ManualTaxiAssignment::EXPIRED);
+                $assignedRide = null;
+            }
+
             if ($assignedRide) {
                 $assignedRide->passenger_name = $assignedRide->booking_passenger_name;
                 $assignedRide->boost_multiplier = 1.0;
                 $assignedRide->is_boost = false;
                 $assignedRide->final_fare = $assignedRide->total_fare;
-                // Batch 2 Part 2 -- an admin-assigned ride has no offer
-                // timeout; null here keeps the response shape consistent.
-                $assignedRide->offer_expires_at = null;
-                $assignedRide->offer_seconds_remaining = null;
+                // Manual taxi assignments use the dispatch offer timeout.
+                // Preserve the existing response for other preassigned jobs.
+                $expiry = $assignedRide->ride_type === 'ride' && $assignedRide->created_by
+                    ? ManualTaxiAssignment::expiresAt($assignedRide) : null;
+                $assignedRide->offer_expires_at = $expiry?->toIso8601String();
+                $assignedRide->offer_seconds_remaining = $expiry ? max(0, $expiry->timestamp - now()->timestamp) : null;
 
                 return response()->json([
                     'rides' => collect([$assignedRide]),
@@ -616,6 +625,16 @@ class RideController extends Controller
             // "Assign Trip") and is unaffected by allowLegacyDirectAccept()
             // either way.
             $wasPreAssignedToThisDriver = (int) $ride->driver_id === (int) auth()->id();
+            if ($ride->driver_id && !$wasPreAssignedToThisDriver) {
+                DB::rollBack();
+                return response()->json(['message' => 'This ride is assigned to another driver.'], 403);
+            }
+            if ($wasPreAssignedToThisDriver && $ride->ride_type === 'ride' && $ride->created_by
+                && ManualTaxiAssignment::expiresAt($ride)?->isPast()) {
+                DB::rollBack();
+                ManualTaxiAssignment::release($ride->id, auth()->id(), ManualTaxiAssignment::EXPIRED);
+                return response()->json(['message' => 'This offer has expired.'], 410);
+            }
 
             // Batch 2 Part 2 -- a driver who polled getLatestRides holds a
             // formal pending offer with an expiry; honor/enforce that here.
@@ -778,6 +797,10 @@ class RideController extends Controller
 
     public function rejectRide(Request $request)
     {
+        if (ManualTaxiAssignment::release((int) $request->ride_id, auth()->id(), ManualTaxiAssignment::DECLINED)) {
+            return response()->json(['message' => 'Offer rejected successfully']);
+        }
+
         $rideDriverLog = RideDriverLog::where('ride_id', $request->ride_id)
             ->where('driver_id', auth()->id())
             ->first();
@@ -1115,7 +1138,8 @@ class RideController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'ride_id' => 'required|exists:rides,id',
-            'status' => 'required|in:en_route,arrived,started,completed',
+            'status' => 'required|in:en_route,arrived,started,completed,cancelled',
+            'cancel_reason' => 'nullable|string|max:255',
             // Batch 1 Part 7 -- required only for a parcel marked completed
             // (a parcel ride has its own delivery_code; a taxi ride doesn't).
             'delivery_code' => 'nullable|string|size:4',
@@ -1137,13 +1161,38 @@ class RideController extends Controller
         try {
             $ride = Ride::whereKey($request->ride_id)->lockForUpdate()->firstOrFail();
 
-            if (in_array($ride->status, ['cancelled', 'completed'], true)) {
+            if (in_array($ride->status, ['cancelled', 'completed', 'no_driver_found'], true)) {
                 return response()->json(['message' => 'Ride is no longer active.'], Response::HTTP_CONFLICT);
             }
             if ($ride->driver_id && (int) $ride->driver_id !== (int) auth()->id()) {
                 return response()->json([
                     'message' => 'You are not assigned to this ride.'
                 ], Response::HTTP_FORBIDDEN);
+            }
+
+            if ($ride->status === 'requested' && $ride->ride_type === 'ride' && $ride->created_by
+                && $ride->driver_id && ManualTaxiAssignment::expiresAt($ride)?->isPast()) {
+                DB::rollBack();
+                ManualTaxiAssignment::release($ride->id, auth()->id(), ManualTaxiAssignment::EXPIRED);
+                return response()->json(['message' => 'This offer has expired.'], 410);
+            }
+
+            if ($request->status === 'cancelled') {
+                if ($ride->ride_type !== 'ride' || !$ride->created_by || (int) $ride->driver_id !== (int) auth()->id()
+                    || !in_array($ride->status, ['accepted', 'en_route', 'arrived', 'started'], true)) {
+                    return response()->json(['message' => 'You cannot cancel this ride.'], Response::HTTP_CONFLICT);
+                }
+
+                $ride->forceFill([
+                    'status' => 'cancelled',
+                    'cancelled_at' => now(),
+                    'cancel_reason' => $request->input('cancel_reason') ?: 'Driver cancelled',
+                    'status_updated_by' => auth()->id(),
+                    'status_updated_by_role' => 'driver',
+                ])->save();
+                ManualTaxiAssignment::publish($ride, auth()->id());
+                DB::commit();
+                return response()->json(['message' => 'Ride cancelled. Dispatch can reassign it.']);
             }
 
             if (!$ride->driver_id) {

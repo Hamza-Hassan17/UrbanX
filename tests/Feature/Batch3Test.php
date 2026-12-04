@@ -912,6 +912,47 @@ class Batch3Test extends TestCase
             ->assertJsonPath('rides.0.passenger_name', 'Guest Passenger');
     }
 
+    public function test_manual_taxi_queue_distinguishes_declined_expired_and_cancelled_assignments(): void
+    {
+        $this->travel(2)->days();
+        $type = $this->vehicleType(false);
+        $driver = $this->makeDriver($type);
+        $replacement = $this->makeDriver($type);
+        $passenger = $this->makeUser('user');
+        $admin = $this->makeAdmin(['rides'], ['view custom rides', 'assign ride', 'update ride']);
+        $assignment = ['created_by' => $admin->id, 'driver_id' => $driver->id];
+        $declined = $this->makeRide($type, $passenger, $assignment);
+        $expired = $this->makeRide($type, $passenger, $assignment + ['requested_at' => now()->subHour()]);
+        $cancelled = $this->makeRide($type, $passenger, $assignment + ['status' => 'accepted']);
+
+        Sanctum::actingAs($driver, ['*']);
+        $this->postJson('/api/driver/reject-ride', ['ride_id' => $declined->id])->assertOk();
+        $this->postJson('/api/driver/accept-ride', ['ride_id' => $declined->id])->assertStatus(400);
+        $this->postJson('/api/driver/update-ride-status', ['ride_id' => $cancelled->id, 'status' => 'cancelled'])->assertOk();
+        $this->artisan('app:sweep-expired-offers')->assertSuccessful();
+        $this->assertNull($declined->fresh()->driver_id);
+        $this->assertNull($expired->fresh()->driver_id);
+        $this->assertSame('cancelled', $cancelled->fresh()->status);
+
+        $this->actingAs($admin, 'web');
+        $url = route('dashboard.custom-rides.queue', [
+            'from' => now('Asia/Karachi')->subHours(2)->format('Y-m-d\TH:i'),
+            'window' => 'all',
+        ]);
+        $rows = collect($this->getJson($url)->assertOk()->json('rides'))->keyBy('id');
+        $this->assertSame('Driver declined', $rows[$declined->id]['status_label']);
+        $this->assertSame('Offer expired', $rows[$expired->id]['status_label']);
+        $this->assertSame('Driver cancelled', $rows[$cancelled->id]['status_label']);
+
+        $this->putJson(route('dashboard.rides.update', $expired->id), [
+            'ride_id' => $expired->id, 'driver_id' => $replacement->id, 'status' => 'requested',
+        ])->assertOk();
+        $this->assertSame('requested', $expired->fresh()->status);
+        $this->assertNull($expired->fresh()->cancel_reason);
+        Sanctum::actingAs($replacement, ['*']);
+        $this->getJson('/api/driver/get-rides')->assertOk()->assertJsonPath('rides.0.id', $expired->id);
+    }
+
     public function test_admin_can_create_finance_account_and_see_validation_errors(): void
     {
         \Illuminate\Support\Facades\Mail::fake();

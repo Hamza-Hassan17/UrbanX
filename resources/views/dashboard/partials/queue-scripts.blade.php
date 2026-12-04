@@ -45,7 +45,7 @@
 
         tbody.innerHTML = rides.map(ride => {
             const badgeClass = queueStatusBadge[ride.status] || 'status-active';
-            const statusLabel = ride.status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+            const statusLabel = ride.status_label ?? ride.status.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
             const canEdit = queueEditable && (ride.queue === 'dispatch' || ride.queue === 'booked');
             // A page can define window.renderQueueActions(ride) to supply its
             // own action buttons instead of the default Edit button.

@@ -3,6 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Models\RideOffer;
+use App\Models\Ride;
+use App\Services\DispatchSettingsService;
+use App\Services\ManualTaxiAssignment;
 use App\Services\OfferDispatchService;
 use Illuminate\Console\Command;
 
@@ -21,6 +24,11 @@ class SweepExpiredOffers extends Command
 
     public function handle()
     {
+        Ride::where('ride_type', 'ride')->where('status', 'requested')
+            ->whereNotNull('created_by')->whereNotNull('driver_id')
+            ->where('requested_at', '<', now()->subSeconds(DispatchSettingsService::offerAcceptanceTimeoutSeconds()))
+            ->eachById(fn (Ride $ride) => ManualTaxiAssignment::release($ride->id, (int) $ride->driver_id, ManualTaxiAssignment::EXPIRED));
+
         $expired = RideOffer::where('status', 'pending')
             ->where('expires_at', '<=', now())
             ->get();

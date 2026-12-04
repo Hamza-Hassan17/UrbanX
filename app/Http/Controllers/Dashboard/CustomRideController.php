@@ -294,6 +294,13 @@ class CustomRideController extends Controller
             'vehicle_type_id' => $ride->vehicle_type_id,
             'phone'     => $ride->passenger->phone ?? null,
             'status'    => $ride->status,
+            'status_label' => match (true) {
+                $ride->status === 'cancelled' && $ride->status_updated_by_role === 'driver' => 'Driver cancelled',
+                $ride->status === 'no_driver_found' && in_array($ride->cancel_reason, [
+                    \App\Services\ManualTaxiAssignment::DECLINED, \App\Services\ManualTaxiAssignment::EXPIRED,
+                ], true) => $ride->cancel_reason,
+                default => null,
+            },
             'queue'     => $queue,
             'fare'      => (float) $ride->total_fare,
             'ride_type' => $ride->ride_type,

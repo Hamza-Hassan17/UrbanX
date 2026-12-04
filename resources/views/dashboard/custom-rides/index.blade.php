@@ -1820,6 +1820,10 @@
 
         function openEditRideModal(rideId, status, pickup, dropoff, type, queue, fare, driverName, vehicleTypeId) {
             editRideIdEl.value = rideId;
+            editRideStatusEl.querySelector('option[value="no_driver_found"]')?.remove();
+            if (status === 'no_driver_found') {
+                editRideStatusEl.add(new Option('Waiting for reassignment', 'no_driver_found'));
+            }
             editRideStatusEl.value = status;
 
             editPickupCoords = null;
@@ -1962,7 +1966,7 @@
             submitBtn.innerHTML = 'Saving...';
 
             try {
-                const isReassigningCancelled = editRideStatusEl.value === 'cancelled'
+                const isRelaunching = ['cancelled', 'no_driver_found'].includes(editRideStatusEl.value)
                     && editAssignDriverField.style.display !== 'none'
                     && editAssignDriverSelect.value;
 
@@ -1971,7 +1975,7 @@
                     // Reassigning a cancelled ride relaunches it -- 'requested'
                     // is the only status a fresh admin-assignment can start
                     // from (see the parallel Custom Ride / Assign Trip flow).
-                    status: isReassigningCancelled ? 'requested' : editRideStatusEl.value,
+                    status: isRelaunching ? 'requested' : editRideStatusEl.value,
                 };
 
                 // Only include pickup/dropoff if the admin actually picked a new one.
