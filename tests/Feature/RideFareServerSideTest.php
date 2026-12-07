@@ -80,7 +80,7 @@ class RideFareServerSideTest extends TestCase
             ->assertJsonPath('is_boost', true);
     }
 
-    public function test_customer_pays_taxi_charges_and_cash_driver_keeps_full_earnings(): void
+    public function test_taxi_driver_pays_commission_and_both_taxes_at_the_booked_rates(): void
     {
         \App\Models\SystemSetting::query()->update([
             'driver_commission_percent' => 10, 'sst_percent' => 5,
@@ -89,9 +89,9 @@ class RideFareServerSideTest extends TestCase
 
         $id = $this->request(['distance_km' => '1'])->assertOk()
             ->assertJsonPath('total_fare', 200)
-            ->assertJsonPath('customer_platform_fee', 20)
-            ->assertJsonPath('customer_sst', 9.52)
-            ->assertJsonPath('customer_total_fare', 229.52)
+            ->assertJsonPath('customer_platform_fee', 0)
+            ->assertJsonPath('customer_sst', 0)
+            ->assertJsonPath('customer_total_fare', 200)
             ->json('ride_id');
 
         $driver = User::factory()->create(['username' => 'cash_' . uniqid(), 'is_active' => 'active']);
@@ -100,16 +100,35 @@ class RideFareServerSideTest extends TestCase
         $ride = Ride::findOrFail($id);
         \App\Models\SystemSetting::query()->update(['driver_commission_percent' => 40]);
         $ride->update(['driver_id' => $driver->id, 'status' => 'started', 'total_fare' => 210]);
-        $this->assertEquals(241, $ride->fresh()->customer_total_fare);
+        $this->assertEquals(210, $ride->fresh()->customer_total_fare);
 
         Sanctum::actingAs($driver, ['*']);
         $this->postJson('/api/driver/update-ride-status', ['ride_id' => $id, 'status' => 'completed'])
-            ->assertOk()->assertJsonPath('ride.customer_total_fare', 241);
+            ->assertOk()->assertJsonPath('ride.customer_total_fare', 210)->assertJsonPath('ride.driver_earnings', 179);
         $snapshot = $ride->fresh()->fare_breakdown;
-        $this->assertEquals(210, $snapshot['rider_net']);
-        $this->assertEquals(0, $snapshot['commission_amount']);
-        $this->assertEquals(0, $snapshot['sst_amount']);
+        $this->assertEquals(179, $snapshot['rider_net']);
+        $this->assertEquals(21, $snapshot['commission_amount']);
+        $this->assertEquals(10, $snapshot['sst_amount']);
+        $this->assertEquals(1.05, $snapshot['sst_on_commission']);
+        $this->assertEquals(8.95, $snapshot['sst_on_ride_fare']);
         $this->assertDatabaseHas('rider_cash_ledgers', ['rider_id' => $driver->id, 'reference_id' => $id, 'entry_type' => 'owed', 'amount' => 31]);
+    }
+
+    public function test_taxi_fare_changes_preserve_the_existing_customer_paid_policy(): void
+    {
+        $id = $this->request(['distance_km' => '1'])->assertOk()->json('ride_id');
+        $ride = Ride::findOrFail($id);
+        $ride->fare_breakdown = [
+            'taxi_charge_rates' => ['commission' => 7.63, 'sst_commission' => 5, 'sst_fare' => 5, 'sst_method' => 'inclusive'],
+        ];
+        $ride->total_fare = 3695;
+        $ride->save();
+
+        $this->assertEquals(4152.89, $ride->fresh()->customer_total_fare);
+        $this->assertEquals(3695, $ride->fresh()->driver_earnings);
+        $new = \App\Services\FareBreakdownService::taxiFare(3695, $ride->fare_breakdown['taxi_charge_rates']);
+        $this->assertEquals(3695, $new['total_payable_by_customer']);
+        $this->assertEquals(3237.11, $new['rider_net']);
     }
 
     public function test_valid_promo_discounts_and_invalid_one_is_dropped(): void

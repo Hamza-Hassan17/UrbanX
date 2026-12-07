@@ -1092,6 +1092,9 @@ class DeliveryController extends Controller
                     if (($breakdown['delivery_charges_paid_by'] ?? null) === 'customer') {
                         $breakdown['rider_gross'] = $fee;
                         $breakdown['rider_net'] = $fee;
+                        if (($breakdown['delivery_fare_sst_paid_by'] ?? null) === 'rider') {
+                            $breakdown = array_replace($breakdown, \App\Services\FareBreakdownService::foodRiderEarnings($fee, $breakdown));
+                        }
                     }
                     $order->fare_breakdown = $breakdown;
                 }

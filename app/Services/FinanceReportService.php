@@ -104,9 +104,9 @@ class FinanceReportService
         if (isset($snapshot['taxi_charge_rates'])) {
             $breakdown = [
                 'gross_fare' => $snapshot['total_payable_by_customer'],
-                'commission' => $snapshot['customer_platform_fee'],
-                'sst_on_commission' => $snapshot['customer_sst_on_commission'],
-                'sst_on_ride_fare' => $snapshot['customer_sst_on_fare'],
+                'commission' => $snapshot['customer_platform_fee'] + $snapshot['commission_amount'],
+                'sst_on_commission' => $snapshot['customer_sst_on_commission'] + ($snapshot['sst_on_commission'] ?? 0),
+                'sst_on_ride_fare' => $snapshot['customer_sst_on_fare'] + ($snapshot['sst_on_ride_fare'] ?? 0),
                 'driver_income' => $snapshot['rider_net'],
             ];
         }

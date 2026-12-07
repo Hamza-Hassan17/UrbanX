@@ -155,11 +155,26 @@ class FareBreakdownService
      */
     public static function foodDeliveryCustomerCharges(float $deliveryFee): array
     {
-        $split = self::calculate($deliveryFee, null, self::platformShareAmount());
+        $split = self::calculate(max(0, $deliveryFee), null, self::platformShareAmount());
 
         return [
             'delivery_platform_share' => $deliveryFee > 0 ? $split['commission'] : 0.0,
-            'delivery_sst' => $deliveryFee > 0 ? round($split['sst_on_commission'] + $split['sst_on_ride_fare'], 2) : 0.0,
+            'delivery_sst' => $split['sst_on_commission'],
+        ];
+    }
+
+    public static function foodRiderEarnings(float $deliveryFee, array $rates): array
+    {
+        $split = self::calculate($deliveryFee, 0, null, [
+            'sst_commission' => 0,
+            'sst_fare' => $rates['sst_rate'],
+            'sst_method' => $rates['sst_method'],
+        ]);
+
+        return [
+            'rider_gross' => $deliveryFee,
+            'sst_amount' => $split['sst_on_ride_fare'],
+            'rider_net' => $split['driver_income'],
         ];
     }
 
@@ -189,6 +204,7 @@ class FareBreakdownService
 
         $charges = self::foodDeliveryCustomerCharges($deliveryFee);
         $platformFee = round((float) ($input['platform_fee'] ?? 0) + array_sum($charges), 2);
+        $riderTaxRates = ['sst_rate' => self::sstRideFarePercent(), 'sst_method' => self::sstRideFareMethod()];
 
         return [
             'subtotal' => $subtotal,
@@ -199,6 +215,7 @@ class FareBreakdownService
             'delivery_fee' => $deliveryFee,
             'platform_fee' => $platformFee,
             'delivery_charges_paid_by' => 'customer',
+            'delivery_fare_sst_paid_by' => 'rider',
             ...$charges,
             'small_order_fee' => (float) ($input['small_order_fee'] ?? 0),
             'tip_amount' => (float) ($input['tip_amount'] ?? 0),
@@ -212,23 +229,14 @@ class FareBreakdownService
             'restaurant_payable' => $restaurantPayable,
             'platform_share_flat_pkr' => self::platformShareAmount(),
             'platform_share_amount' => $charges['delivery_platform_share'],
-            'rider_gross' => $deliveryFee,
-            'sst_rate' => self::sstRideFarePercent(),
-            'sst_method' => self::sstRideFareMethod(),
-            'sst_amount' => $charges['delivery_sst'],
-            'rider_net' => $deliveryFee,
+            ...$riderTaxRates,
+            ...self::foodRiderEarnings($deliveryFee, $riderTaxRates),
             'calculated_at' => now()->toDateTimeString(),
         ];
     }
 
-    /**
-     * Batch 1 Part 2 snapshot for a rides row (taxi ride or parcel/food
-     * delivery ride) -- called once, at the point status flips to
-     * 'completed' (not at creation), since total_fare can still change
-     * before then (wait penalty). $isDelivery picks platformShareAmount()
-     * (a flat PKR cut) over the taxi-only commission_percent (a rate).
-     */
-    public static function customerPaidTaxiFare(float $baseFare, ?array $rates = null): array
+    /** Taxi rates and charge policy are saved with the booking. */
+    public static function taxiFare(float $baseFare, ?array $rates = null, bool $driverPays = true): array
     {
         $rates ??= [
             'commission' => self::commissionPercent(),
@@ -241,16 +249,19 @@ class FareBreakdownService
 
         return [
             'taxi_charge_rates' => $rates,
+            'taxi_charges_paid_by' => $driverPays ? 'driver' : 'customer',
             'subtotal' => $baseFare,
             'rider_gross' => $baseFare,
-            'rider_net' => $baseFare,
-            'commission_amount' => 0.0,
-            'sst_amount' => 0.0,
-            'customer_platform_fee' => $split['commission'],
-            'customer_sst' => $sst,
-            'customer_sst_on_commission' => $split['sst_on_commission'],
-            'customer_sst_on_fare' => $split['sst_on_ride_fare'],
-            'total_payable_by_customer' => round($baseFare + $split['commission'] + $sst, 2),
+            'rider_net' => $driverPays ? $split['driver_income'] : $baseFare,
+            'commission_amount' => $driverPays ? $split['commission'] : 0.0,
+            'sst_amount' => $driverPays ? $sst : 0.0,
+            'sst_on_commission' => $driverPays ? $split['sst_on_commission'] : 0.0,
+            'sst_on_ride_fare' => $driverPays ? $split['sst_on_ride_fare'] : 0.0,
+            'customer_platform_fee' => $driverPays ? 0.0 : $split['commission'],
+            'customer_sst' => $driverPays ? 0.0 : $sst,
+            'customer_sst_on_commission' => $driverPays ? 0.0 : $split['sst_on_commission'],
+            'customer_sst_on_fare' => $driverPays ? 0.0 : $split['sst_on_ride_fare'],
+            'total_payable_by_customer' => $driverPays ? $baseFare : round($baseFare + $split['commission'] + $sst, 2),
         ];
     }
 

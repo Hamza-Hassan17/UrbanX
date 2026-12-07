@@ -728,7 +728,7 @@ class CustomerController extends Controller
                 'customer_delivery_total' => $customerDeliveryTotal,
                 'is_boost'         => $isBoost,
                 'boost_multiplier' => $multiplier,
-                'boosted_fare'     => round($boostedFare + array_sum($deliveryCharges), 2),
+                'boosted_fare'     => round($boostedFare + array_sum(FareBreakdownService::foodDeliveryCustomerCharges(round($boostedFare, 2))), 2),
             ], Response::HTTP_OK);
 
         } catch (\Throwable $th) {

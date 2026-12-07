@@ -119,7 +119,7 @@ class RideController extends Controller
             }
 
             $boostedFare = $totalFare * $multiplier;
-            $customerFare = FareBreakdownService::customerPaidTaxiFare(round($boostedFare, 2));
+            $customerFare = FareBreakdownService::taxiFare(round($boostedFare, 2));
 
             return response()->json([
                 'total_fare'       => round($totalFare, 2),
@@ -548,7 +548,7 @@ class RideController extends Controller
             $ride->scheduled_pickup_at = $request->filled('scheduled_pickup_at') ? \Carbon\Carbon::parse($request->scheduled_pickup_at)->utc() : null;
             $ride->status = 'requested';
             $ride->ride_type = 'ride';
-            $ride->fare_breakdown = FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare);
+            $ride->fare_breakdown = FareBreakdownService::taxiFare((float) $ride->total_fare);
             $ride->payment_method = $request->payment_method ?? 'cash';
             $ride->save();
 

@@ -102,6 +102,14 @@ class FoodOrderFlowService
                     'distance_actual_km' => $ride->distance_km,
                     'distance_charged_km' => $ride->distance_charged_km,
                 ]);
+                if (($order->fare_breakdown['delivery_fare_sst_paid_by'] ?? null) === 'rider') {
+                    $ride->fare_breakdown = array_replace($ride->fare_breakdown, [
+                        'sst_rate' => $order->fare_breakdown['sst_rate'],
+                        'sst_method' => $order->fare_breakdown['sst_method'],
+                        'sst_amount' => $order->fare_breakdown['sst_amount'],
+                        'rider_net' => $order->fare_breakdown['rider_net'],
+                    ]);
+                }
             }
             $ride->save();
         }

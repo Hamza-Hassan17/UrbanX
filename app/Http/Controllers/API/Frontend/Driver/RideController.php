@@ -1094,7 +1094,8 @@ class RideController extends Controller
                         'commission_amount' => $customerPays ? 0.0 : (float) ($fb['platform_share_amount'] ?? 0),
                         'sst_rate' => $fb['sst_rate'] ?? null,
                         'sst_method' => $fb['sst_method'] ?? null,
-                        'sst_amount' => $customerPays ? 0.0 : (float) ($fb['sst_amount'] ?? 0),
+                        'sst_amount' => $customerPays && ($fb['delivery_fare_sst_paid_by'] ?? null) !== 'rider'
+                            ? 0.0 : (float) ($fb['sst_amount'] ?? 0),
                         'net' => (float) ($fb['rider_net'] ?? 0),
                         // Customer tip: 100% the rider's, kept from the cash.
                         'tip' => round((float) $order->tip_amount, 2),
@@ -1306,7 +1307,7 @@ class RideController extends Controller
 
                 $taxiRates = $ride->fare_breakdown['taxi_charge_rates'] ?? null;
                 $ride->fare_breakdown = $ride->ride_type === 'ride' && $taxiRates
-                    ? FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare, $taxiRates) + [
+                    ? FareBreakdownService::taxiFare((float) $ride->total_fare, $taxiRates, ($ride->fare_breakdown['taxi_charges_paid_by'] ?? null) === 'driver') + [
                         'distance_actual_km' => $ride->distance_km,
                         'distance_charged_km' => $ride->distance_charged_km,
                         'calculated_at' => now()->toDateTimeString(),
@@ -1340,8 +1341,8 @@ class RideController extends Controller
                     || ($ride->ride_type === 'parcel' && $ride->payment_method === 'cod');
                 $taxiCashFareOwed = $driverKeepsCash
                     ? round(
-                        ($ride->fare_breakdown['customer_platform_fee'] ?? $ride->fare_breakdown['commission_amount'])
-                        + ($ride->fare_breakdown['customer_sst'] ?? $ride->fare_breakdown['sst_amount']), 2
+                        ($ride->fare_breakdown['customer_platform_fee'] ?? 0) + $ride->fare_breakdown['commission_amount']
+                        + ($ride->fare_breakdown['customer_sst'] ?? 0) + $ride->fare_breakdown['sst_amount'], 2
                     )
                     : null;
             }
@@ -1505,12 +1506,14 @@ class RideController extends Controller
                 if ($ride->status === 'completed' && isset($ride->fare_breakdown['taxi_charge_rates'])) {
                     $data['fare_breakdown'] = $ride->fare_breakdown + [
                         'gross_fare' => (float) $ride->total_fare,
-                        'commission' => 0.0,
+                        'commission' => $ride->fare_breakdown['commission_amount'],
                         'sst_on_commission' => 0.0,
                         'sst_on_ride_fare' => 0.0,
-                        'remaining' => (float) $ride->total_fare,
-                        'driver_income' => (float) $ride->total_fare,
-                        'income_percent' => 100,
+                        'remaining' => round((float) $ride->total_fare - $ride->fare_breakdown['commission_amount']
+                            - ($ride->fare_breakdown['sst_on_commission'] ?? 0), 2),
+                        'driver_income' => $ride->fare_breakdown['rider_net'],
+                        'income_percent' => $ride->total_fare > 0
+                            ? round(100 * $ride->fare_breakdown['rider_net'] / $ride->total_fare, 2) : 0,
                     ];
                 }
 
@@ -1551,7 +1554,8 @@ class RideController extends Controller
                 ], Response::HTTP_BAD_REQUEST);
             }
 
-            $breakdown = FareBreakdownService::calculate((float) $ride->total_fare);
+            $rates = $ride->fare_breakdown['taxi_charge_rates'] ?? null;
+            $breakdown = FareBreakdownService::calculate((float) $ride->total_fare, $rates['commission'] ?? null, null, $rates);
 
             $geocoder = app(\App\Services\GeocodingService::class);
 
@@ -1562,9 +1566,9 @@ class RideController extends Controller
                 'dropoffAddress' => $geocoder->reverseGeocode($ride->dropoff_latitude, $ride->dropoff_longitude)
                     ?? $ride->dropoff_latitude . ', ' . $ride->dropoff_longitude,
                 'breakdown' => $breakdown,
-                'commissionPercent' => FareBreakdownService::commissionPercent(),
-                'sstCommissionPercent' => FareBreakdownService::sstCommissionPercent(),
-                'sstRideFarePercent' => FareBreakdownService::sstRideFarePercent(),
+                'commissionPercent' => $rates['commission'] ?? FareBreakdownService::commissionPercent(),
+                'sstCommissionPercent' => $rates['sst_commission'] ?? FareBreakdownService::sstCommissionPercent(),
+                'sstRideFarePercent' => $rates['sst_fare'] ?? FareBreakdownService::sstRideFarePercent(),
             ])->setPaper('a4');
 
             return $pdf->download('URBAN_RIDE_RECEIPT_' . $ride->id . '.pdf');

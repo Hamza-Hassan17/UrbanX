@@ -62,6 +62,7 @@ class NewRideRequested implements ShouldBroadcastNow
             'duration_minutes' => $this->ride->duration_minutes,
             'total_fare' => $this->ride->total_fare !== null ? (float) $this->ride->total_fare : null,
             'customer_total_fare' => $this->ride->customer_total_fare,
+            'driver_earnings' => $this->ride->driver_earnings,
             'requested_at' => $this->ride->requested_at?->toIso8601String(),
         ] + ($expiry ? [
             'offer_expires_at' => $expiry->toIso8601String(),

@@ -155,7 +155,7 @@
 
     <div class="section-title">Fare Breakdown</div>
     <table class="amount">
-        @if (isset($ride->fare_breakdown['taxi_charge_rates']))
+        @if (isset($ride->fare_breakdown['taxi_charge_rates']) && ($ride->fare_breakdown['taxi_charges_paid_by'] ?? 'customer') === 'customer')
         <tr>
             <td>Base Ride Fare / Driver Earnings</td>
             <td align="right">{{ \App\Helpers\Helper::formatCurrency($ride->total_fare) }}</td>

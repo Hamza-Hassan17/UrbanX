@@ -93,6 +93,7 @@ class RideStatusUpdated implements ShouldBroadcastNow
             'customer_total_fare' => $this->ride->customer_total_fare,
             'customer_platform_fee' => $this->ride->customer_platform_fee,
             'customer_sst' => $this->ride->customer_sst,
+            'driver_earnings' => $this->ride->driver_earnings,
             'status' => $this->ride->status,
             'ride_type' => $this->ride->ride_type,
             'cancelled_by' => $this->ride->status === 'cancelled' ? $this->ride->status_updated_by_role : null,

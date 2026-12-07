@@ -9,7 +9,14 @@ class Ride extends Model
 {
     use HasFactory;
 
-    protected $appends = ['customer_total_fare', 'customer_platform_fee', 'customer_sst'];
+    protected $appends = ['customer_total_fare', 'customer_platform_fee', 'customer_sst', 'driver_earnings'];
+
+    public function getDriverEarningsAttribute(): ?float
+    {
+        $earnings = $this->fare_breakdown['rider_net'] ?? null;
+
+        return $earnings === null ? null : (float) $earnings;
+    }
 
     protected static function booted(): void
     {
@@ -18,7 +25,7 @@ class Ride extends Model
                 && ($rates = $ride->fare_breakdown['taxi_charge_rates'] ?? null)) {
                 $ride->fare_breakdown = array_replace(
                     $ride->fare_breakdown,
-                    \App\Services\FareBreakdownService::customerPaidTaxiFare((float) $ride->total_fare, $rates)
+                    \App\Services\FareBreakdownService::taxiFare((float) $ride->total_fare, $rates, ($ride->fare_breakdown['taxi_charges_paid_by'] ?? null) === 'driver')
                 );
             }
         });

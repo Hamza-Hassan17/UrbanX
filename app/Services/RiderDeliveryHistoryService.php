@@ -33,7 +33,9 @@ class RiderDeliveryHistoryService
         $customerPays = ($order?->fare_breakdown['delivery_charges_paid_by'] ?? null) === 'customer';
         $fb = $customerPays ? [
             'rider_gross' => $order->delivery_fee,
-            'rider_net' => $order->delivery_fee,
+            'rider_net' => $order->fare_breakdown['rider_net'] ?? $order->delivery_fee,
+            'sst_amount' => ($order->fare_breakdown['delivery_fare_sst_paid_by'] ?? null) === 'rider'
+                ? $order->fare_breakdown['sst_amount'] : 0,
         ] : $ride->fare_breakdown;
         if (!$fb) {
             $fb = FareBreakdownService::buildRideSnapshot([
