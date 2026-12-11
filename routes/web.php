@@ -65,6 +65,12 @@ Route::get('/lang/{lang}', function ($lang) {
     }
 })->name('lang');
 
+Route::get('/payments/meezan/return', function (Request $request) {
+    return response()->view('payments.meezan-return', [
+        'merchantOrderNumber' => $request->query('merchantOrderNumber'),
+    ]);
+})->name('meezan.return');
+
 Route::get('/storage-link', function () {
     Artisan::call('storage:link');
     return 'Storage link created successfully';
@@ -227,6 +233,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('chauffeur-bookings/status/{id}', [ChauffeursBooking::class, 'updateStatus'])->name('chauffeur-bookings.status.update');
             Route::get('chauffeur-bookings/download-receipt/{id}', [ChauffeursBooking::class, 'downloadReceipt'])->name('chauffeur-bookings.download-receipt');
             Route::post('chauffeur-bookings/transactions/{id}/mark-received', [ChauffeursBooking::class, 'markTransactionReceived'])->name('chauffeur-bookings.transactions.mark-received');
+            Route::post('chauffeur-bookings/{id}/security-deposit', [ChauffeursBooking::class, 'updateSecurityDeposit'])->name('chauffeur-bookings.security-deposit.update');
 
             //Complain Routes
             Route::resource('complains', ComplainController::class);

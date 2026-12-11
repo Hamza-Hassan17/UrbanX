@@ -744,8 +744,10 @@ class CustomerController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'cart_id' => 'required|exists:restaurant_carts,id',
-            // No payment gateway is connected yet: cash on delivery only.
-            'payment_method' => 'required|in:cod,cash',
+            // Meezan is started as a separate authenticated checkout step
+            // after the order is persisted; card orders stay hidden from the
+            // restaurant until the bank confirms payment.
+            'payment_method' => 'required|in:cod,cash,card',
             'delivery_lat' => 'required',
             'delivery_lang' => 'required',
             'rider_note' => 'nullable|string|max:255',
@@ -756,7 +758,7 @@ class CustomerController extends Controller
             // Written address of the drop-off point, shown to the rider.
             'delivery_address' => 'nullable|string|max:500',
         ], [
-            'payment_method.in' => 'Only cash on delivery is available right now.',
+            'payment_method.in' => 'Choose cash on delivery or card.',
         ]);
 
         if ($validator->fails()) {
@@ -908,7 +910,7 @@ class CustomerController extends Controller
             $order->delivery_lang = $request->delivery_lang;
             $order->delivery_address = $request->delivery_address;
             $order->rider_note = $request->rider_note;
-            $order->payment_method = 'cod';
+            $order->payment_method = $request->payment_method === 'card' ? 'card' : 'cod';
             $order->payment_status = 'unpaid';
             $order->status = 'pending';
 
@@ -992,10 +994,14 @@ class CustomerController extends Controller
 
             DB::commit();
 
-            \App\Services\FoodOrderFlowService::announceNewOrder($order);
+            if ($order->payment_method !== 'card') {
+                \App\Services\FoodOrderFlowService::announceNewOrder($order);
+            }
 
             return response()->json([
-                'message' => 'Order placed successfully!',
+                'message' => $order->payment_method === 'card'
+                    ? 'Order created. Complete the bank payment to release it to the restaurant.'
+                    : 'Order placed successfully!',
                 'order' => $order->load('items.restaurantItem'),
             ], Response::HTTP_OK);
         } catch (\Throwable $th) {

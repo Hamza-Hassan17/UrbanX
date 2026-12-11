@@ -511,7 +511,10 @@ class RestaurantController extends Controller
                     'message' => 'Restaurant not found'
                 ], Response::HTTP_NOT_FOUND);
             }
-            $orders = RestaurantOrder::with('customer', 'items', 'voucherCode')->where('restaurant_id', $restaurant->id)->get();
+            $orders = RestaurantOrder::with('customer', 'items', 'voucherCode')
+                ->where('restaurant_id', $restaurant->id)
+                ->where(fn ($query) => $query->where('payment_method', '!=', 'card')->orWhere('payment_status', 'paid'))
+                ->get();
             return response()->json([
                 'message' => 'Restaurant Orders',
                 'orders' => $orders
@@ -536,7 +539,7 @@ class RestaurantController extends Controller
             }
             $order = RestaurantOrder::with('customer', 'items', 'voucherCode')->where('restaurant_id', $restaurant->id)->where('id', $order_id)->first();
 
-            if (!$order) {
+            if (!$order || ($order->payment_method === 'card' && $order->payment_status !== 'paid')) {
                 return response()->json([
                     'message' => 'Order not found'
                 ], Response::HTTP_NOT_FOUND);
@@ -599,6 +602,12 @@ class RestaurantController extends Controller
             if ($order->status !== 'pending') {
                 return response()->json([
                     'message' => 'Only pending orders can be accepted'
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            if ($order->payment_method === 'card' && $order->payment_status !== 'paid') {
+                return response()->json([
+                    'message' => 'This order cannot be accepted until Meezan confirms payment.'
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 

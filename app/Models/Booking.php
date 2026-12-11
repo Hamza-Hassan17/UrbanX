@@ -26,6 +26,11 @@ class Booking extends Model
         'discount',
         'tax',
         'total_amount',
+        'security_deposit_amount',
+        'security_deposit_status',
+        'security_deposit_collected_at',
+        'security_deposit_resolved_at',
+        'security_deposit_note',
         'notes',
         'status',
         'cancel_reason',
@@ -42,6 +47,12 @@ class Booking extends Model
             $booking->booking_id = 'BK-' . $padded;
         });
     }
+
+    protected $casts = [
+        'security_deposit_amount' => 'decimal:2',
+        'security_deposit_collected_at' => 'datetime',
+        'security_deposit_resolved_at' => 'datetime',
+    ];
 
     public function user()
     {

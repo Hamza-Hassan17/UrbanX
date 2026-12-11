@@ -199,6 +199,8 @@ class ChauffersController extends Controller
             // $booking->discount = $request->discount ?? 0;
             // $booking->tax = $request->tax ?? 0;
             $booking->total_amount = $price;
+            $booking->security_deposit_amount = round((float) $vehicle->security_deposit_amount, 2);
+            $booking->security_deposit_status = $booking->security_deposit_amount > 0 ? 'cash_due' : 'not_required';
             $booking->notes = $request->notes;
             $booking->status = 'pending';
             $booking->save();
@@ -230,7 +232,9 @@ class ChauffersController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'booking_id' => 'required|exists:bookings,id',
-            'payment_method' => 'required|in:cash,card',
+            // Rental charges are cash-only for now; Meezan card checkout is
+            // enabled for food orders and driver/rider ledger settlements.
+            'payment_method' => 'required|in:cash',
         ]);
 
         if ($validator->fails()) {
@@ -244,7 +248,7 @@ class ChauffersController extends Controller
             $user = $request->user();
 
             $booking = Booking::find($request->booking_id);
-            if (!$booking) {
+            if (!$booking || (int) $booking->user_id !== (int) $user->id) {
                 return response()->json([
                     'message' => 'Booking not found!'
                 ], Response::HTTP_NOT_FOUND);

@@ -19,6 +19,46 @@ class RestaurantOrderCancellationService
 {
     public static function cancel(RestaurantOrder $order, string $cancelledBy, string $reason): void
     {
+        if ($order->payment_method === 'card' && $order->payment_status === 'paid') {
+            if ($order->refund_status === 'pending') {
+                throw new \RuntimeException('A previous Meezan refund attempt needs bank reconciliation before this order can be cancelled.');
+            }
+
+            $attempts = \App\Models\MeezanPaymentAttempt::where('payable_type', RestaurantOrder::class)
+                ->where('payable_id', $order->id)
+                ->whereIn('status', ['succeeded', 'refunded'])
+                ->get();
+            $successful = $attempts->where('status', 'succeeded');
+            if ($successful->isEmpty()) {
+                throw new \RuntimeException('Paid card order has no verified Meezan payment to refund.');
+            }
+            $order->refund_status = 'pending';
+            $order->save();
+            try {
+                foreach ($successful as $attempt) {
+                    $refund = app(\App\Services\MeezanEpgService::class)->refund($attempt);
+                    $attempt->update([
+                        'status' => 'refunded',
+                        'gateway_response' => array_merge($attempt->gateway_response ?? [], [
+                            'refundErrorCode' => $refund['errorCode'] ?? $refund['ErrorCode'] ?? null,
+                            'refundErrorMessage' => $refund['errorMessage'] ?? $refund['ErrorMessage'] ?? null,
+                        ]),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                // A timeout can mean the bank processed the refund but the
+                // response was lost. Keep the order blocked for reconciliation
+                // instead of automatically risking a duplicate refund.
+                Log::error('Meezan food order refund needs reconciliation', [
+                    'order_id' => $order->id,
+                    'attempt_ids' => $successful->pluck('id')->all(),
+                    'error' => $e->getMessage(),
+                ]);
+                throw $e;
+            }
+            $order->refund_status = 'refunded';
+        }
+
         $order->status = 'cancelled';
         $order->cancelled_by = $cancelledBy;
         $order->cancel_reason = $reason;

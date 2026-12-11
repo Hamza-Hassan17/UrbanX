@@ -144,6 +144,46 @@
                         </div>
                     </div>
 
+                    {{-- CASH SECURITY DEPOSIT --}}
+                    <div class="col-lg-6">
+                        <div class="border rounded p-3 h-100">
+                            <h6 class="mb-3 text-primary"><i class="ti ti-shield-check me-1"></i> Cash Security Deposit</h6>
+                            <div class="d-flex justify-content-between mb-2">
+                                <span>Refundable amount</span>
+                                <strong>PKR {{ number_format((float) $booking->security_deposit_amount, 2) }}</strong>
+                            </div>
+                            <div class="d-flex justify-content-between mb-3">
+                                <span>Status</span>
+                                <strong>{{ ucwords(str_replace('_', ' ', $booking->security_deposit_status)) }}</strong>
+                            </div>
+                            @if($booking->security_deposit_note)
+                                <p class="small text-muted">{{ $booking->security_deposit_note }}</p>
+                            @endif
+                            @can(['update chauffeur booking'])
+                                @if($booking->security_deposit_status === 'cash_due')
+                                    <form action="{{ route('dashboard.chauffeur-bookings.security-deposit.update', $booking->id) }}" method="POST">
+                                        @csrf
+                                        <input type="hidden" name="status" value="cash_collected">
+                                        <button class="btn btn-sm btn-outline-success" type="submit">Record Cash Collected</button>
+                                    </form>
+                                @elseif($booking->security_deposit_status === 'cash_collected')
+                                    <form action="{{ route('dashboard.chauffeur-bookings.security-deposit.update', $booking->id) }}" method="POST" class="mb-2">
+                                        @csrf
+                                        <input type="hidden" name="status" value="refunded">
+                                        <input class="form-control form-control-sm mb-2" name="note" maxlength="500" placeholder="Refund note (optional)">
+                                        <button class="btn btn-sm btn-outline-success" type="submit">Record Deposit Refunded</button>
+                                    </form>
+                                    <form action="{{ route('dashboard.chauffeur-bookings.security-deposit.update', $booking->id) }}" method="POST">
+                                        @csrf
+                                        <input type="hidden" name="status" value="withheld">
+                                        <input class="form-control form-control-sm mb-2" name="note" maxlength="500" required placeholder="Reason for withholding">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit">Record Deposit Withheld</button>
+                                    </form>
+                                @endif
+                            @endcan
+                        </div>
+                    </div>
+
                     {{-- TRANSACTIONS --}}
                     <div class="col-lg-12">
                         <div class="border rounded p-3">
@@ -175,7 +215,7 @@
                                         </div>
                                         <div class="col-md-3">
                                             @can(['update chauffeur booking'])
-                                                @if ($transaction->payment_status === 'pending')
+                                                @if ($transaction->payment_status === 'pending' && $transaction->payment_method === 'cash')
                                                     <form
                                                         action="{{ route('dashboard.chauffeur-bookings.transactions.mark-received', $transaction->id) }}"
                                                         method="POST" onsubmit="return confirm('Confirm cash payment was received for this transaction?');">

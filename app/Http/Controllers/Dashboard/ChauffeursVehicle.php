@@ -61,6 +61,7 @@ class ChauffeursVehicle extends Controller
             'price_per_day' => 'required|numeric',
             'price_per_week' => 'required|numeric',
             'price_per_month' => 'required|numeric',
+            'security_deposit_amount' => 'required|numeric|min:0|max:10000000',
             'transmission' => 'required|string|max:255',
             'color' => 'nullable|string|max:255',
             'seats' => 'required|integer',
@@ -87,6 +88,7 @@ class ChauffeursVehicle extends Controller
             $vehicle->price_per_day = $request->price_per_day;
             $vehicle->price_per_week = $request->price_per_week;
             $vehicle->price_per_month = $request->price_per_month;
+            $vehicle->security_deposit_amount = $request->security_deposit_amount;
             $vehicle->transmission = $request->transmission;
             $vehicle->color = $request->color;
             $vehicle->seats = $request->seats;
@@ -165,6 +167,7 @@ class ChauffeursVehicle extends Controller
             'price_per_day' => 'required|numeric',
             'price_per_week' => 'required|numeric',
             'price_per_month' => 'required|numeric',
+            'security_deposit_amount' => 'required|numeric|min:0|max:10000000',
             'transmission' => 'required|string|max:255',
             'color' => 'nullable|string|max:255',
             'seats' => 'required|integer',
@@ -189,6 +192,7 @@ class ChauffeursVehicle extends Controller
             $vehicle->price_per_day = $request->price_per_day;
             $vehicle->price_per_week = $request->price_per_week;
             $vehicle->price_per_month = $request->price_per_month;
+            $vehicle->security_deposit_amount = $request->security_deposit_amount;
             $vehicle->transmission = $request->transmission;
             $vehicle->color = $request->color;
             $vehicle->seats = $request->seats;

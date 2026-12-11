@@ -59,6 +59,11 @@ Route::middleware(['auth:sanctum', 'terms.accepted'])->group(function () {
     Route::post('/password/update', [ProfileController::class, 'updateUserPassword']);
     Route::post('/device/fcm-token', [ProfileController::class, 'updateFcmToken']);
 
+    // Meezan hosted checkout: the client only receives the bank form URL;
+    // payment confirmation and financial ledger changes remain server-side.
+    Route::post('/payments/meezan/start', [\App\Http\Controllers\API\Frontend\MeezanPaymentController::class, 'start']);
+    Route::post('/payments/meezan/{attemptId}/verify', [\App\Http\Controllers\API\Frontend\MeezanPaymentController::class, 'verify'])->whereNumber('attemptId');
+
     //Complain API
     Route::get('/get-complains', [ComplainController::class, 'getComplains']);
     Route::post('/submit-complain', [ComplainController::class, 'submitComplain']);

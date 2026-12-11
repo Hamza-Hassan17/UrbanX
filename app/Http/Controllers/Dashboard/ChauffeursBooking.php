@@ -8,6 +8,8 @@ use App\Models\Transaction;
 use Illuminate\Http\Request;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
 
 class ChauffeursBooking extends Controller
 {
@@ -143,6 +145,10 @@ class ChauffeursBooking extends Controller
         try {
             $transaction = Transaction::findOrFail($id);
 
+            if ($transaction->payment_method !== 'cash') {
+                return redirect()->back()->with('error', 'Card transactions can only be completed after Meezan status verification.');
+            }
+
             if ($transaction->payment_status !== 'pending') {
                 return redirect()->back()->with('error', 'This transaction is already ' . $transaction->payment_status . '.');
             }
@@ -164,6 +170,53 @@ class ChauffeursBooking extends Controller
         } catch (\Throwable $th) {
             Log::error('Mark Transaction Received Failed', ['error' => $th->getMessage()]);
             return redirect()->back()->with('error', "Something went wrong! Please try again later");
+        }
+    }
+
+    public function updateSecurityDeposit(Request $request, string $id)
+    {
+        $this->authorize('update chauffeur booking');
+        $validator = Validator::make($request->all(), [
+            'status' => 'required|in:cash_collected,refunded,withheld',
+            'note' => 'nullable|string|max:500',
+        ]);
+        if ($validator->fails()) {
+            return redirect()->back()->withErrors($validator)->withInput();
+        }
+
+        try {
+            $result = DB::transaction(function () use ($id, $request) {
+                $booking = Booking::whereKey($id)->lockForUpdate()->firstOrFail();
+                $status = $request->input('status');
+                if ($status === 'cash_collected' && $booking->security_deposit_status !== 'cash_due') {
+                    return 'Only a due cash deposit can be recorded as collected.';
+                }
+                if (in_array($status, ['refunded', 'withheld'], true) && $booking->security_deposit_status !== 'cash_collected') {
+                    return 'Only a collected cash deposit can be resolved.';
+                }
+                if ($status === 'withheld' && !trim((string) $request->input('note'))) {
+                    return 'A reason is required when withholding a deposit.';
+                }
+
+                $booking->security_deposit_status = $status;
+                if ($status === 'cash_collected') {
+                    $booking->security_deposit_collected_at = now();
+                } else {
+                    $booking->security_deposit_resolved_at = now();
+                }
+                $booking->security_deposit_note = $request->input('note');
+                $booking->save();
+                return null;
+            });
+
+            if ($result) {
+                return redirect()->back()->with('error', $result);
+            }
+
+            return redirect()->back()->with('success', 'Cash security deposit status updated.');
+        } catch (\Throwable $e) {
+            Log::error('Rental security deposit update failed', ['booking_id' => $id, 'error' => $e->getMessage()]);
+            return redirect()->back()->with('error', 'Could not update the security deposit.');
         }
     }
 }

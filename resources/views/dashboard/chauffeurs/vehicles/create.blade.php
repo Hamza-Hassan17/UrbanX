@@ -133,6 +133,13 @@
                                 </span>
                             @enderror
                         </div>
+                        <div class="mb-4 col-md-6">
+                            <label for="security_deposit_amount" class="form-label">{{ __('Cash Security Deposit (Refundable)') }}</label><span class="text-danger">*</span>
+                            <input class="form-control @error('security_deposit_amount') is-invalid @enderror" type="number" min="0" step="0.01"
+                                id="security_deposit_amount" name="security_deposit_amount" value="{{ old('security_deposit_amount', 0) }}" required
+                                placeholder="{{ __('Enter refundable cash deposit') }}" />
+                            @error('security_deposit_amount')<span class="invalid-feedback" role="alert"><strong>{{ $message }}</strong></span>@enderror
+                        </div>
                         <div class="mb-4 col-md-4">
                             <label for="transmission" class="form-label">{{ __('Transmission') }}<span
                                 class="text-danger">*</span></label>

@@ -29,6 +29,7 @@ class RestaurantOrder extends Model
         'rider_note',
         'payment_method',
         'payment_status',
+        'refund_status',
         'ride_id',
         'discount_funded_by',
         'fare_breakdown',
