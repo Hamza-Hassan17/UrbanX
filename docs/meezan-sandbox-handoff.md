@@ -23,6 +23,8 @@ MEEZAN_RETURN_URL=https://<your-domain>/payments/meezan/return
 MEEZAN_SESSION_TIMEOUT=1200
 ```
 
+For cPanel MariaDB staging environments whose default table engine is MyISAM, also set `DB_ENGINE=InnoDB` in the staging `.env`. Leave it unset in other environments to preserve their configured default.
+
 Apply the `meezan_payment_attempts` and rental security-deposit migrations before enabling the feature. Keep production credentials separate; production settings are not part of this sandbox configuration.
 
 On the Laravel host, add the sandbox values to `.env`, then run the four migrations in this branch and refresh Laravel's config cache. Leave `MEEZAN_ENABLED=false` until the credentials and return URL are configured.

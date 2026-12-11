@@ -57,7 +57,11 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            'engine' => null,
+            // Shared hosts may default to MyISAM, whose index-size limit is
+            // too small for Laravel's utf8mb4 indexed strings. Keep this
+            // configurable so staging can explicitly use InnoDB without
+            // changing existing production database defaults.
+            'engine' => env('DB_ENGINE'),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
