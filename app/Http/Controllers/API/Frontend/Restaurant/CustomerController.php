@@ -707,7 +707,7 @@ class CustomerController extends Controller
 
             /* Current boost hour, if any -- unrelated to Pricing & Fees,
              * kept as-is from before this fix. */
-            $now = now()->format('H:i');
+            $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)

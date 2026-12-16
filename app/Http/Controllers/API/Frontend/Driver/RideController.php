@@ -281,7 +281,7 @@ class RideController extends Controller
             // -------------------------
             // Boost logic
             // -------------------------
-            $now = now()->format('H:i');
+            $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)
@@ -340,7 +340,7 @@ class RideController extends Controller
             }
 
             // Get current busy hour multiplier
-            $now = now()->format('H:i');
+            $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)

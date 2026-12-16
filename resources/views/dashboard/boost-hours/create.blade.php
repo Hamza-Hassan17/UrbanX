@@ -15,6 +15,7 @@
         <div class="card mb-6">
             <!-- Account -->
             <div class="card-body pt-4">
+                <p class="text-muted px-5">{{ __('Boost hour times use Pakistan Standard Time (PKT, Asia/Karachi).') }}</p>
                 <form method="POST" action="{{ route('dashboard.boost-hours.store') }}" enctype="multipart/form-data">
                     @csrf
                     <div class="row p-5">

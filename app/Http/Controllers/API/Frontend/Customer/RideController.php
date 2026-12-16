@@ -89,7 +89,7 @@ class RideController extends Controller
             $distance = $request->distance_km;
 
             /* 🔥 Get current boost hour */
-            $now = now()->format('H:i');
+            $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)
@@ -283,7 +283,7 @@ class RideController extends Controller
             $distance = $request->distance_km;
 
             /* 🔥 Get current boost hour */
-            $now = now()->format('H:i');
+            $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)
@@ -433,7 +433,7 @@ class RideController extends Controller
             $fare += ($distance - 1) * (float) ($vehicleType->other_km_price ?? 0);
         }
 
-        $now = now()->format('H:i');
+        $now = now('Asia/Karachi')->format('H:i');
         $busyHour = DB::table('boost_hours')->where('start', '<=', $now)->where('end', '>=', $now)->first();
         $multiplier = $busyHour ? (float) $busyHour->multiplier : 1.0;
         $subtotal = round($fare * $multiplier, 2);

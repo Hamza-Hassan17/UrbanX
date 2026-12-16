@@ -14,6 +14,7 @@
         <!-- Boost Hours List Table -->
         <div class="card">
             <div class="card-header">
+                <p class="text-muted mb-3">{{ __('Boost hour times use Pakistan Standard Time (PKT, Asia/Karachi).') }}</p>
                 @canany(['create boost hour'])
                     <a href="{{ route('dashboard.boost-hours.create') }}"
                         class="add-new btn btn-primary waves-effect waves-light">
