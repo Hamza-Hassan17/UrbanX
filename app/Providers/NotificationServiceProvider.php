@@ -19,8 +19,8 @@ class NotificationServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton('notificationService', function ($app) {
-            return new class($app->make(FirebaseService::class)) {
-                public function __construct(protected FirebaseService $firebase)
+            return new class($app) {
+                public function __construct(protected $app)
                 {
                 }
 
@@ -66,7 +66,14 @@ class NotificationServiceProvider extends ServiceProvider
                                 ->withNotification(FirebaseNotification::create($title, (string) $message))
                                 ->withData($data);
 
-                            $this->firebase->getMessaging()->send($cloudMessage);
+                            // Resolve Firebase only when this user has an FCM
+                            // token. Staging environments may not have a
+                            // Firebase service-account file; that must not
+                            // prevent account registration or database
+                            // notifications from succeeding.
+                            $this->app->make(FirebaseService::class)
+                                ->getMessaging()
+                                ->send($cloudMessage);
                         } catch (\Throwable $th) {
                             Log::warning("FCM send failed for user {$user->id}: " . $th->getMessage());
                         }
