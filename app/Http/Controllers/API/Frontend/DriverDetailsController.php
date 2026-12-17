@@ -762,6 +762,18 @@ class DriverDetailsController extends Controller
                 'pending_verifications'
             );
 
+            if ($user->email) {
+                try {
+                    $partnerType = $user->hasRole('rider') ? 'rider' : 'driver';
+                    \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Mail\KycSubmittedMail($user, $partnerType));
+                } catch (\Throwable $mailError) {
+                    Log::warning('KYC submitted email failed', [
+                        'user_id' => $user->id,
+                        'error' => $mailError->getMessage(),
+                    ]);
+                }
+            }
+
             return response()->json([
                 'message' => 'Verification submitted successfully.',
                 'status' => $verification->status,

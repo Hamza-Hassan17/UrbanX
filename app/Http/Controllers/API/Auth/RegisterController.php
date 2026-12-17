@@ -123,6 +123,17 @@ class RegisterController extends Controller
 
             DB::commit();
 
+            if ($user->email && in_array($request->role, ['user', 'customer', null, ''], true)) {
+                try {
+                    \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Mail\CustomerWelcomeMail($user));
+                } catch (\Throwable $mailError) {
+                    Log::warning('Customer welcome email failed', [
+                        'user_id' => $user->id,
+                        'error' => $mailError->getMessage(),
+                    ]);
+                }
+            }
+
             $currentTerms = \App\Models\TermsAndCondition::current();
 
             return response()->json([

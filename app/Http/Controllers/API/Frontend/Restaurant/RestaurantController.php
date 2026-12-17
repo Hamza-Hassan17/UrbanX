@@ -1030,6 +1030,20 @@ class RestaurantController extends Controller
                     $verification->id,
                     'pending_restaurant_verifications'
                 );
+
+                if ($user->email) {
+                    try {
+                        \Illuminate\Support\Facades\Mail::to($user->email)->send(
+                            new \App\Mail\KycSubmittedMail($user, 'restaurant', $restaurant->name)
+                        );
+                    } catch (\Throwable $mailError) {
+                        Log::warning('Restaurant KYC submitted email failed', [
+                            'user_id' => $user->id,
+                            'restaurant_id' => $restaurant->id,
+                            'error' => $mailError->getMessage(),
+                        ]);
+                    }
+                }
             }
 
             return response()->json([
