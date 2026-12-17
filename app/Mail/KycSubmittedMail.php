@@ -13,7 +13,7 @@ class KycSubmittedMail extends Mailable
 {
     use Queueable, SerializesModels;
 
-    public string $subjectLine = "We've received your details — UrbanX";
+    public string $subjectLine = "We've received your details — Urban";
     public string $headline = "We've received your details";
     public string $intro;
     public string $gifUrl;
@@ -28,20 +28,20 @@ class KycSubmittedMail extends Mailable
     {
         $name = trim((string) ($businessName ?: $user->name ?: 'there'));
         $this->gifUrl = asset('images/emails/celebration.gif');
-        $this->ctaUrl = rtrim((string) config('app.url', 'https://urbanv2.hawkhorizon.com'), '/');
+        $this->ctaUrl = (string) (env('URBAN_APP_URL') ?: '#');
 
         if ($partnerType === 'restaurant') {
-            $this->intro = "Hi {$name}, thanks for submitting your restaurant verification documents on UrbanX Eats. Our team is reviewing your details and will contact you with an update soon.";
-            $this->sectionLead = 'You can already access the UrbanX Partner app to:';
+            $this->intro = "Hi {$name}, thanks for submitting your restaurant verification documents on Urban Eats. Our team is reviewing your details and will contact you with an update soon.";
+            $this->sectionLead = 'You can already access the Urban Partner app to:';
             $this->bullets = [
                 'Track your verification status in the partner app',
                 'Prepare your menu items, pricing, and store hours',
-                'Get ready to receive UrbanX Eats orders once approved',
+                'Get ready to receive Urban Eats orders once approved',
             ];
             $this->nextStepsText = "Reviews usually take up to 24–48 hours. We'll notify you as soon as it's complete so your restaurant can go live and start receiving orders.";
         } elseif ($partnerType === 'rider') {
-            $this->intro = "Hi {$name}, thanks for submitting your food delivery rider KYC documents on the UrbanX platform. Our team is reviewing your details and will contact you with an update soon.";
-            $this->sectionLead = 'You can already access the UrbanX Delivery app to:';
+            $this->intro = "Hi {$name}, thanks for submitting your food delivery rider KYC documents on the Urban platform. Our team is reviewing your details and will contact you with an update soon.";
+            $this->sectionLead = 'You can already access the Urban Delivery app to:';
             $this->bullets = [
                 'Track your document review progress',
                 'Review delivery guidelines and helpful tips',
@@ -49,8 +49,8 @@ class KycSubmittedMail extends Mailable
             ];
             $this->nextStepsText = "Reviews usually take up to 24–48 hours. We'll notify you as soon as it's complete so you can get online and start earning.";
         } else {
-            $this->intro = "Hi {$name}, thanks for submitting your driver KYC documents on the UrbanX platform. Our team is reviewing your details and will contact you with an update soon.";
-            $this->sectionLead = 'You can already access the UrbanX Driver app to:';
+            $this->intro = "Hi {$name}, thanks for submitting your driver KYC documents on the Urban platform. Our team is reviewing your details and will contact you with an update soon.";
+            $this->sectionLead = 'You can already access the Urban Driver app to:';
             $this->bullets = [
                 'Track your document review progress',
                 'Review ride guidelines and helpful tips',

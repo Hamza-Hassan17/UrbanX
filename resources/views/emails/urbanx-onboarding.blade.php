@@ -14,7 +14,7 @@
                     <tr>
                         <td style="padding:32px 36px 12px 36px;">
                             <div style="font-size:26px;font-weight:800;letter-spacing:-0.5px;color:#C87D20;">
-                                UrbanX
+                                Urban
                             </div>
                         </td>
                     </tr>
@@ -98,7 +98,7 @@
                                 Have a question?
                             </h2>
                             <p style="margin:0;font-size:14px;line-height:1.6;color:#4A4A4A;">
-                                If you need any help, contact Support in the UrbanX app or reply to this email.
+                                If you need any help, contact Support in the Urban app or reply to this email.
                             </p>
                         </td>
                     </tr>
@@ -107,13 +107,13 @@
                     <tr>
                         <td style="padding:20px 36px 28px 36px;border-top:1px solid #EFECE6;">
                             <div style="font-size:18px;font-weight:800;color:#C87D20;margin-bottom:6px;">
-                                UrbanX
+                                Urban
                             </div>
                             <p style="margin:0 0 4px 0;font-size:12px;color:#7A7A7A;">
                                 Moving your city forward
                             </p>
                             <p style="margin:0;font-size:12px;color:#9A9A9A;">
-                                &copy; {{ date('Y') }} UrbanX. All rights reserved.
+                                &copy; {{ date('Y') }} Urban. All rights reserved.
                             </p>
                         </td>
                     </tr>
