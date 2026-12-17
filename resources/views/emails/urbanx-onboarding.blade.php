@@ -34,7 +34,13 @@
                     <!-- Celebration GIF Banner -->
                     <tr>
                         <td style="padding:4px 36px 24px 36px;" align="center">
-                            <img src="{{ $gifUrl }}"
+                            @php
+                                $gifPath = public_path('images/emails/celebration.gif');
+                                $gifSrc = (isset($message) && is_file($gifPath))
+                                    ? $message->embed($gifPath)
+                                    : $gifUrl;
+                            @endphp
+                            <img src="{{ $gifSrc }}"
                                  alt="Celebration"
                                  width="528"
                                  style="display:block;width:100%;max-width:528px;height:auto;border-radius:10px;border:0;">
