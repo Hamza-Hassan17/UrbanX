@@ -8,6 +8,8 @@ use App\Models\UserDevice;
 use App\Services\FirebaseService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
+use Kreait\Firebase\Messaging\AndroidConfig;
+use Kreait\Firebase\Messaging\ApnsConfig;
 use Kreait\Firebase\Messaging\CloudMessage;
 use Kreait\Firebase\Messaging\Notification as FirebaseNotification;
 
@@ -24,7 +26,7 @@ class NotificationServiceProvider extends ServiceProvider
                 {
                 }
 
-                public function notifyUsers($users, $title, $message, $tableName = null, $tableId = null, $page = null, $isPopup = false)
+                public function notifyUsers($users, $title, $message, $tableName = null, $tableId = null, $page = null, $isPopup = false, array $extraData = [], bool $highPriority = false)
                 {
                     foreach ($users as $user) {
                         $notification = Notification::create([
@@ -60,11 +62,24 @@ class NotificationServiceProvider extends ServiceProvider
                             'page' => $page,
                         ]);
                         $data['is_popup'] = $isPopup ? '1' : '0';
+                        foreach ($extraData as $key => $value) {
+                            if ($value !== null) {
+                                $data[(string) $key] = (string) $value;
+                            }
+                        }
 
                         try {
                             $cloudMessage = CloudMessage::withTarget('token', $userDevice->fcm_token)
                                 ->withNotification(FirebaseNotification::create($title, (string) $message))
                                 ->withData($data);
+
+                            if ($highPriority) {
+                                $cloudMessage = $cloudMessage
+                                    ->withAndroidConfig(AndroidConfig::fromArray(['priority' => 'high']))
+                                    ->withApnsConfig(ApnsConfig::fromArray([
+                                        'headers' => ['apns-priority' => '10'],
+                                    ]));
+                            }
 
                             // Resolve Firebase only when this user has an FCM
                             // token. Staging environments may not have a

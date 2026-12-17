@@ -101,6 +101,12 @@ class RideStatusUpdated implements ShouldBroadcastNow
             'free_wait_until' => $this->ride->status === 'arrived' && $this->ride->arrived_at
                 ? $this->ride->arrived_at->copy()->addMinutes($freeWaitMinutes)->timestamp
                 : null,
+            'automated_call' => $this->ride->status === 'arrived' ? [
+                'type' => 'driver_arrived',
+                'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: asset('audio/driver-arrived.mp3'),
+                'voice_message_en' => 'Your driver has arrived.',
+                'voice_message_ur' => 'Apka driver apki location pa pohonch chuka ha.',
+            ] : null,
             'driver' => $driver,
             'requested_at' => $this->ride->requested_at?->toIso8601String(),
             'accepted_at' => $this->ride->accepted_at?->toIso8601String(),

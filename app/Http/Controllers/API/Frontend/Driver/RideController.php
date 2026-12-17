@@ -1408,13 +1408,28 @@ class RideController extends Controller
                 $title = 'Ride Completed';
                 $message = "Your ride has been completed.";
             }
+            $extraData = [];
+            $highPriority = false;
+            if ($request->status === 'arrived') {
+                $extraData = [
+                    'call_type' => 'driver_arrived',
+                    'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: asset('audio/driver-arrived.mp3'),
+                    'voice_message_en' => 'Your driver has arrived.',
+                    'voice_message_ur' => 'Apka driver apki location pa pohonch chuka ha.',
+                    'driver_name' => $ride->driver?->name ?? 'Your Driver',
+                ];
+                $highPriority = true;
+            }
             app('notificationService')->notifyUsers(
                 [$passenger],
                 $title,
                 $message,
                 'rides',
                 $ride->id,
-                'ride_details'
+                'ride_details',
+                false,
+                $extraData,
+                $highPriority
             );
 
             // Update status so the passenger can see live
@@ -1679,7 +1694,16 @@ class RideController extends Controller
                             'Your driver has arrived at the pickup location.',
                             'rides',
                             $ride->id,
-                            'ride_details'
+                            'ride_details',
+                            false,
+                            [
+                                'call_type' => 'driver_arrived',
+                                'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: asset('audio/driver-arrived.mp3'),
+                                'voice_message_en' => 'Your driver has arrived.',
+                                'voice_message_ur' => 'Apka driver apki location pa pohonch chuka ha.',
+                                'driver_name' => $driver->name ?? 'Your Driver',
+                            ],
+                            true
                         );
 
                         try {

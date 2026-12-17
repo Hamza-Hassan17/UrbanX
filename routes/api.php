@@ -222,6 +222,7 @@ Route::middleware(['auth:sanctum', 'terms.accepted'])->group(function () {
             Route::get('/home-v2', [\App\Http\Controllers\API\Frontend\Restaurant\HomeFeedController::class, 'home']);
             Route::get('/explore', [\App\Http\Controllers\API\Frontend\Restaurant\HomeFeedController::class, 'explore']);
             Route::get('/categories', [CustomerController::class, 'getCategories']);
+            Route::get('/categories/search', [CustomerController::class, 'getCategories']);
             Route::get('/support-info', [CustomerController::class, 'getSupportInfo']);
             Route::get('/restaurants/{category?}', [CustomerController::class, 'getRestaurants']);
             Route::post('/search', [CustomerController::class, 'searchRestaurants']);

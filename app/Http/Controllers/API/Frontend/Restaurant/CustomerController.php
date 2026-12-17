@@ -115,10 +115,18 @@ class CustomerController extends Controller
         })->values();
     }
 
-    /** "See all" screen: every active food category. */
-    public function getCategories()
+    /** "See all" / category search: active food categories, optionally filtered by ?search= or ?q=. */
+    public function getCategories(Request $request)
     {
-        $categories = RestaurantCategory::where('is_active', 'active')
+        $searchTerm = trim((string) $request->query('search', $request->query('q', '')));
+
+        $query = RestaurantCategory::where('is_active', 'active');
+
+        if ($searchTerm !== '') {
+            $query->where('name', 'like', '%' . $searchTerm . '%');
+        }
+
+        $categories = $query
             ->orderBy('name')
             ->get(['id', 'name', 'image', 'is_popular'])
             ->map(function ($item) {
