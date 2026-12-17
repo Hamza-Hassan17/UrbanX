@@ -50,6 +50,13 @@ class RestaurantController extends Controller
 
             $ratings = $reports::ratings($restaurant->id);
 
+            $recentOrders = RestaurantOrder::with('customer', 'items', 'voucherCode')
+                ->where('restaurant_id', $restaurant->id)
+                ->where('created_at', '>=', now()->subHours(24))
+                ->where(fn ($query) => $query->where('payment_method', '!=', 'card')->orWhere('payment_status', 'paid'))
+                ->latest('id')
+                ->get();
+
             $restaurant->logo = $this->restaurantMediaUrl($restaurant->logo);
             $restaurant->cover_image = $this->restaurantMediaUrl($restaurant->cover_image);
 
@@ -57,6 +64,7 @@ class RestaurantController extends Controller
                 'message' => 'Restaurant Home Data',
                 'user' => $user,
                 'restaurant' => $restaurant,
+                'recent_orders' => $recentOrders,
                 'stats' => [
                     'total_orders' => $allTime['orders'],            // delivered orders
                     'pending_orders' => $pending_orders,
@@ -511,10 +519,16 @@ class RestaurantController extends Controller
                     'message' => 'Restaurant not found'
                 ], Response::HTTP_NOT_FOUND);
             }
-            $orders = RestaurantOrder::with('customer', 'items', 'voucherCode')
+            $query = RestaurantOrder::with('customer', 'items', 'voucherCode')
                 ->where('restaurant_id', $restaurant->id)
-                ->where(fn ($query) => $query->where('payment_method', '!=', 'card')->orWhere('payment_status', 'paid'))
-                ->get();
+                ->where(fn ($q) => $q->where('payment_method', '!=', 'card')->orWhere('payment_status', 'paid'));
+
+            if ($request->boolean('recent') || $request->filled('hours')) {
+                $hours = max(1, (int) $request->query('hours', 24));
+                $query->where('created_at', '>=', now()->subHours($hours));
+            }
+
+            $orders = $query->latest('id')->get();
             return response()->json([
                 'message' => 'Restaurant Orders',
                 'orders' => $orders
