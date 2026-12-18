@@ -106,6 +106,8 @@ Route::middleware(['auth:sanctum', 'terms.accepted'])->group(function () {
         Route::post('/parcel-receiver-unreachable', [DriverRideController::class, 'markParcelReceiverUnreachable']);
         Route::post('/confirm-parcel-cash-collected', [DriverRideController::class, 'confirmParcelCashCollected']);
         Route::get('/earnings', [DriverRideController::class, 'earnings']);
+        Route::get('/settlement-requests', [\App\Http\Controllers\API\Frontend\SettlementRequestController::class, 'index']);
+        Route::post('/settlement-requests', [\App\Http\Controllers\API\Frontend\SettlementRequestController::class, 'store']);
         Route::get('/get-ride-details/{ride_id}', [DriverRideController::class, 'getRideDetails']);
         Route::get('/get-current-ride', [DriverRideController::class, 'getCurrentRide']);
 
@@ -275,6 +277,8 @@ Route::middleware(['auth:sanctum', 'terms.accepted'])->group(function () {
             Route::post('/reject-ride', [DeliveryController::class, 'rejectRide']);
             Route::post('/update-order-status', [DeliveryController::class, 'updateDeliveryStatus']);
             Route::post('/confirm-cash-collected', [DeliveryController::class, 'confirmCashCollected']);
+            Route::get('/settlement-requests', [\App\Http\Controllers\API\Frontend\SettlementRequestController::class, 'index']);
+            Route::post('/settlement-requests', [\App\Http\Controllers\API\Frontend\SettlementRequestController::class, 'store']);
             Route::post('/update-location', [DeliveryController::class, 'updateRiderLocation']);
         });
     });

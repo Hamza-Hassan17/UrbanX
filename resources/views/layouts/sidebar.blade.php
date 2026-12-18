@@ -194,6 +194,11 @@
                                 <div>{{__('Driver Balances')}}</div>
                             </a>
                         </li>
+                        <li class="menu-item {{ request()->routeIs('dashboard.settlement-requests.*') && request()->query('scope') !== 'delivery' ? 'active' : '' }}">
+                            <a href="{{route('dashboard.settlement-requests.index')}}" class="menu-link" style="color: #fff !important;">
+                                <div>{{__('Settlement Requests')}}</div>
+                            </a>
+                        </li>
                     @endcan
                 </ul>
             </li>
@@ -293,6 +298,11 @@
                         <li class="menu-item {{ request()->routeIs('dashboard.rider-cash.*') ? 'active' : '' }}">
                             <a href="{{ route('dashboard.rider-cash.index') }}" class="menu-link" style="color: #fff !important;">
                                 <div>{{__('Delivery Rider Balances')}}</div>
+                            </a>
+                        </li>
+                        <li class="menu-item {{ request()->routeIs('dashboard.settlement-requests.*') && request()->query('scope') === 'delivery' ? 'active' : '' }}">
+                            <a href="{{ route('dashboard.settlement-requests.index', ['scope' => 'delivery']) }}" class="menu-link" style="color: #fff !important;">
+                                <div>{{__('Settlement Requests')}}</div>
                             </a>
                         </li>
                     @endcan

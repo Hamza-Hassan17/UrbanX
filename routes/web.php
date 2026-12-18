@@ -402,6 +402,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('driver-balances/{driverId}/settle', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'recordSettlement'])->name('driver-balances.settle');
             Route::post('driver-balances/{driverId}/remind', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'sendReminder'])->name('driver-balances.remind');
             Route::post('driver-balances/{driverId}/clear-test-balance', [\App\Http\Controllers\Dashboard\DriverBalanceController::class, 'clearTestBalance'])->name('driver-balances.clear-test-balance');
+
+            //Offline Settlement Requests (Taxi & Delivery)
+            Route::get('settlement-requests', [\App\Http\Controllers\Dashboard\SettlementRequestController::class, 'index'])->name('settlement-requests.index');
+            Route::post('settlement-requests/{settlementRequest}/approve', [\App\Http\Controllers\Dashboard\SettlementRequestController::class, 'approve'])->name('settlement-requests.approve');
+            Route::post('settlement-requests/{settlementRequest}/reject', [\App\Http\Controllers\Dashboard\SettlementRequestController::class, 'reject'])->name('settlement-requests.reject');
         });
     });
 
