@@ -12,11 +12,8 @@ class MeezanEpgService
     {
         $this->assertConfigured();
 
-        $response = Http::asForm()
-            ->acceptJson()
-            ->connectTimeout(config('meezan.connect_timeout'))
-            ->timeout(config('meezan.timeout'))
-            ->post(config('meezan.base_url') . '/register.do', [
+        $response = $this->httpClient()
+            ->post($this->apiBaseUrl() . '/register.do', [
                 'userName' => config('meezan.username'),
                 'password' => config('meezan.password'),
                 'orderNumber' => $attempt->merchant_order_number,
@@ -57,11 +54,8 @@ class MeezanEpgService
             throw new RuntimeException('Meezan order has not been registered.');
         }
 
-        $response = Http::asForm()
-            ->acceptJson()
-            ->connectTimeout(config('meezan.connect_timeout'))
-            ->timeout(config('meezan.timeout'))
-            ->post(config('meezan.base_url') . '/getOrderStatusExtended.do', [
+        $response = $this->httpClient()
+            ->post($this->apiBaseUrl() . '/getOrderStatusExtended.do', [
                 'userName' => config('meezan.username'),
                 'password' => config('meezan.password'),
                 'orderId' => $attempt->gateway_order_id,
@@ -87,11 +81,8 @@ class MeezanEpgService
             throw new RuntimeException('Meezan order has not been registered.');
         }
 
-        $response = Http::asForm()
-            ->acceptJson()
-            ->connectTimeout(config('meezan.connect_timeout'))
-            ->timeout(config('meezan.timeout'))
-            ->post(config('meezan.base_url') . '/refund.do', [
+        $response = $this->httpClient()
+            ->post($this->apiBaseUrl() . '/refund.do', [
                 'userName' => config('meezan.username'),
                 'password' => config('meezan.password'),
                 'orderId' => $attempt->gateway_order_id,
@@ -135,6 +126,26 @@ class MeezanEpgService
         if ($currency !== (string) $attempt->currency) {
             throw new RuntimeException('Meezan payment currency did not match the expected currency.');
         }
+    }
+
+    private function apiBaseUrl(): string
+    {
+        return (string) (config('meezan.proxy_url') ?: config('meezan.base_url'));
+    }
+
+    private function httpClient()
+    {
+        $client = Http::asForm()
+            ->acceptJson()
+            ->connectTimeout(config('meezan.connect_timeout'))
+            ->timeout(config('meezan.timeout'));
+
+        $proxySecret = config('meezan.proxy_secret');
+        if (config('meezan.proxy_url') && $proxySecret) {
+            $client = $client->withHeaders(['X-Proxy-Secret' => (string) $proxySecret]);
+        }
+
+        return $client;
     }
 
     private function assertConfigured(): void

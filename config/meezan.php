@@ -3,6 +3,8 @@
 return [
     'enabled' => (bool) env('MEEZAN_ENABLED', false),
     'base_url' => rtrim((string) env('MEEZAN_BASE_URL', 'https://test-securepayment.meezanbank.com:9716/payment/rest'), '/'),
+    'proxy_url' => env('MEEZAN_PROXY_URL') ? rtrim((string) env('MEEZAN_PROXY_URL'), '/') : null,
+    'proxy_secret' => env('MEEZAN_PROXY_SECRET'),
     'username' => env('MEEZAN_USERNAME'),
     'password' => env('MEEZAN_PASSWORD'),
     'currency' => (string) env('MEEZAN_CURRENCY', '586'),
