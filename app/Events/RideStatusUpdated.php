@@ -103,7 +103,7 @@ class RideStatusUpdated implements ShouldBroadcastNow
                 : null,
             'automated_call' => $this->ride->status === 'arrived' ? [
                 'type' => 'driver_arrived',
-                'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: asset('audio/driver-arrived.mp3'),
+                'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: (rtrim((string) config('app.url', 'https://urbanv2.hawkhorizon.com'), '/') . '/audio/driver-arrived.mp3'),
                 'voice_message_en' => 'Your driver has arrived.',
                 'voice_message_ur' => 'Apka driver apki location pa pohonch chuka ha.',
             ] : null,

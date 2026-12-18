@@ -1413,7 +1413,7 @@ class RideController extends Controller
             if ($request->status === 'arrived') {
                 $extraData = [
                     'call_type' => 'driver_arrived',
-                    'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: asset('audio/driver-arrived.mp3'),
+                    'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: (rtrim((string) config('app.url', 'https://urbanv2.hawkhorizon.com'), '/') . '/audio/driver-arrived.mp3'),
                     'voice_message_en' => 'Your driver has arrived.',
                     'voice_message_ur' => 'Apka driver apki location pa pohonch chuka ha.',
                     'driver_name' => $ride->driver?->name ?? 'Your Driver',
@@ -1698,7 +1698,7 @@ class RideController extends Controller
                             false,
                             [
                                 'call_type' => 'driver_arrived',
-                                'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: asset('audio/driver-arrived.mp3'),
+                                'audio_url' => env('DRIVER_ARRIVED_AUDIO_URL') ?: (rtrim((string) config('app.url', 'https://urbanv2.hawkhorizon.com'), '/') . '/audio/driver-arrived.mp3'),
                                 'voice_message_en' => 'Your driver has arrived.',
                                 'voice_message_ur' => 'Apka driver apki location pa pohonch chuka ha.',
                                 'driver_name' => $driver->name ?? 'Your Driver',
