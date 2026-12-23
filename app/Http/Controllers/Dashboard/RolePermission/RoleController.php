@@ -41,7 +41,8 @@ class RoleController extends Controller
             $tab = $request->query('tab') === 'users' ? 'users' : 'roles';
 
             $allRoles = Role::withCount('users')
-                ->orderByRaw("FIELD(name, 'super-admin', 'admin', 'operator', 'dispatcher', 'finance') DESC")
+                ->whereNotIn('name', self::APP_ONLY_ROLES)
+                ->orderByRaw("FIELD(name, 'super-admin', 'admin', 'dispatcher', 'operator', 'finance') DESC")
                 ->orderBy('name')
                 ->get();
 
