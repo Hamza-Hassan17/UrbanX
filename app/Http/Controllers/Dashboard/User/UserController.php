@@ -161,6 +161,7 @@ class UserController extends Controller
             $user = new User();
             $user->name = $request->first_name . ' ' . $request->last_name;
             $user->email = $request->email;
+            $user->phone = (string) $request->input('phone', '');
             $user->password = Hash::make($request->password);
             $user->email_verified_at = now();
             $username = $this->generateUsername($request->first_name . ' ' . $request->last_name);
