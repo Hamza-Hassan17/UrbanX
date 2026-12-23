@@ -208,8 +208,9 @@
             title: '{{__("Error!")}}',
             text: "{{ __(Session::get('error')) }}",
             icon: 'error',
-            timer: 2000,
-            showConfirmButton: false
+            timer: 4000,
+            timerProgressBar: true,
+            showConfirmButton: true
         });
     @endif
 
