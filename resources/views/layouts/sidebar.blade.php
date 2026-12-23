@@ -448,20 +448,7 @@
             </li>
         @endcanany
 
-        {{--
-            7. Admin Panel Users -- own top-level item per the spec, no longer
-            nested under Users. Now gated by its own 'view admin user' permission
-            instead of inheriting 'view user', since managing other admin accounts
-            is more sensitive than viewing customers.
-        --}}
-        @can(['view admin user'])
-            <li class="menu-item {{ request()->routeIs('dashboard.admin-users.*') ? 'active' : '' }}">
-                <a href="{{ route('dashboard.admin-users.index') }}" class="menu-link" style="color: #fff !important;">
-                    <i class="menu-icon tf-icons ti ti-user-shield"></i>
-                    <div>{{__('Admin Panel Users')}}</div>
-                </a>
-            </li>
-        @endcan
+        {{-- Admin Panel Users is managed inside Settings -> Roles & Permissions (User Accounts tab). --}}
 
         {{-- 8. Finance (Tax & Commission, Reports, Payroll) --}}
         @can(['export payroll'])
