@@ -296,7 +296,7 @@ class UserController extends Controller
 
         $validate = Validator::make($request->all(), [
             'edit_first_name' => 'required|string|max:255',
-            'edit_last_name' => 'required|string|max:255',
+            'edit_last_name' => 'nullable|string|max:255',
             'edit_role' => 'required|exists:roles,name'
         ]);
 
@@ -308,17 +308,34 @@ class UserController extends Controller
             DB::beginTransaction();
 
             $user = $targetUser;
-            $user->name = $request->edit_first_name . ' ' . $request->edit_last_name;
+            $user->name = trim($request->edit_first_name . ' ' . ($request->edit_last_name ?? ''));
             $user->save();
 
             $user->syncRoles($request->edit_role);
 
-            $profile = Profile::where('user_id', $user->id)->firstOrFail();
+            if ($request->boolean('from_roles_page')) {
+                $validWorkspaces = array_keys(config('workspaces.workspaces', []));
+                $selectedWorkspaces = array_values(array_intersect((array) $request->input('workspaces', []), $validWorkspaces));
+                \App\Models\UserWorkspace::where('user_id', $user->id)->delete();
+                foreach ($selectedWorkspaces as $ws) {
+                    \App\Models\UserWorkspace::create([
+                        'user_id' => $user->id,
+                        'workspace' => $ws,
+                    ]);
+                }
+            }
+
+            $profile = Profile::firstOrNew(['user_id' => $user->id]);
+            $profile->user_id = $user->id;
             $profile->first_name = $request->edit_first_name;
-            $profile->last_name = $request->edit_last_name;
+            $profile->last_name = $request->edit_last_name ?? '';
             $profile->save();
 
             DB::commit();
+
+            if ($request->boolean('from_roles_page')) {
+                return redirect()->route('dashboard.roles.index', ['tab' => 'users'])->with('success', 'User updated successfully');
+            }
 
             return redirect()->route('dashboard.user.index')->with('success', 'User updated successfully');
         } catch (\Throwable $th) {

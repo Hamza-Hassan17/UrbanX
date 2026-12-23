@@ -149,11 +149,13 @@
                                         @else
                                             <div class="d-flex gap-2">
                                                 @can('update user')
-                                                    <a href="{{ route('dashboard.user.edit', $account->id) }}"
-                                                       class="btn btn-sm btn-icon btn-label-warning rounded-circle"
-                                                       title="Edit User & Role">
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-icon btn-label-warning rounded-circle"
+                                                            data-bs-toggle="modal"
+                                                            data-bs-target="#editUserModal{{ $account->id }}"
+                                                            title="Edit User & Role">
                                                         <i class="ti ti-pencil"></i>
-                                                    </a>
+                                                    </button>
                                                     <a href="{{ route('dashboard.user.status.update', $account->id) }}"
                                                        class="btn btn-sm btn-icon btn-label-info rounded-circle"
                                                        title="{{ $isActive ? 'Deactivate' : 'Activate' }}">
@@ -184,6 +186,72 @@
                         </tbody>
                     </table>
                 </div>
+
+                @can('update user')
+                    @foreach($adminUsers as $account)
+                        @if($account->id !== auth()->id())
+                            @php
+                                $accRole = $account->roles->first()?->name;
+                                $accWorkspaces = $account->allowedWorkspaces();
+                                $nameParts = explode(' ', trim((string) $account->name), 2);
+                                $firstName = $account->profile?->first_name ?: ($nameParts[0] ?? '');
+                                $lastName = $account->profile?->last_name ?? ($nameParts[1] ?? '');
+                            @endphp
+                            <div class="modal fade" id="editUserModal{{ $account->id }}" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog">
+                                    <form method="POST" action="{{ route('dashboard.user.update', $account->id) }}" class="modal-content">
+                                        @csrf
+                                        @method('PUT')
+                                        <input type="hidden" name="from_roles_page" value="1">
+                                        <div class="modal-header">
+                                            <h5 class="modal-title">Edit Login — {{ $account->name }}</h5>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <div class="row g-3">
+                                                <div class="col-md-6">
+                                                    <label class="form-label">First Name</label>
+                                                    <input type="text" name="edit_first_name" class="form-control" value="{{ $firstName }}" required>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label">Last Name</label>
+                                                    <input type="text" name="edit_last_name" class="form-control" value="{{ $lastName }}">
+                                                </div>
+                                                <div class="col-12">
+                                                    <label class="form-label">Email</label>
+                                                    <input type="email" class="form-control" value="{{ $account->email }}" disabled>
+                                                </div>
+                                                <div class="col-12">
+                                                    <label class="form-label">Role</label>
+                                                    <select name="edit_role" class="form-select" required>
+                                                        @foreach($assignableRoles as $r)
+                                                            <option value="{{ $r->name }}" {{ $accRole === $r->name ? 'selected' : '' }}>
+                                                                {{ \Illuminate\Support\Str::title(str_replace('-', ' ', $r->name)) }}
+                                                            </option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                <div class="col-12">
+                                                    <label class="form-label d-block">Workspaces</label>
+                                                    @foreach(array_keys(config('workspaces.workspaces', [])) as $ws)
+                                                        <label class="form-check form-check-inline">
+                                                            <input type="checkbox" name="workspaces[]" value="{{ $ws }}" class="form-check-input" {{ in_array($ws, $accWorkspaces, true) ? 'checked' : '' }}>
+                                                            <span class="form-check-label">{{ \Illuminate\Support\Str::title($ws) }}</span>
+                                                        </label>
+                                                    @endforeach
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                            <button type="submit" class="btn btn-primary">Save Changes</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        @endif
+                    @endforeach
+                @endcan
 
                 @can('create user')
                     <div class="modal fade" id="newLoginModal" tabindex="-1" aria-hidden="true">
