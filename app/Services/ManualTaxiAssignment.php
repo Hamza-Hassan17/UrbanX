@@ -67,6 +67,26 @@ class ManualTaxiAssignment
         }
 
         try {
+            app('notificationService')->notifyUsers(
+                [$driver],
+                'New Ride Request',
+                'A new ride has been assigned to you. Tap to accept.',
+                'rides',
+                $current->id,
+                'ride_details',
+                true,
+                [
+                    'event' => 'ride.requested',
+                    'ride_id' => (string) $current->id,
+                    'manual_assignment' => '1',
+                ],
+                true
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Manual ride request FCM notification failed', $context + ['error' => $e->getMessage()]);
+        }
+
+        try {
             // The driver receives the offer event; ride subscribers receive the status separately.
             event(new RideStatusUpdated($current, includeDriver: false));
         } catch (\Throwable $e) {
