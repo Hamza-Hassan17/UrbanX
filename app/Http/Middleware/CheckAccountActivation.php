@@ -21,9 +21,18 @@ class CheckAccountActivation
             return $next($request);
         }
 
-        if (Auth::check() && Auth::user()->is_active !== 'active') {
-            // Redirect to the deactivation page
-            return redirect()->route('deactivated');
+        if (Auth::check()) {
+            if (!\App\Http\Controllers\Auth\LoginController::hasDashboardAccess(Auth::user())) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                return redirect()->route('login')->with('error', 'This account does not have access to the admin dashboard.');
+            }
+
+            if (Auth::user()->is_active !== 'active') {
+                // Redirect to the deactivation page
+                return redirect()->route('deactivated');
+            }
         }
         return $next($request);
     }

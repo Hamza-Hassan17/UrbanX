@@ -14,12 +14,21 @@ use Illuminate\Support\Facades\Validator;
 class LoginController extends Controller
 {
     /**
-     * Roles allowed to log into the web dashboard. Mobile-app-only roles
-     * (driver, restaurant, user, rider) are valid API roles but have no
-     * business reaching /dashboard -- until now nothing actually stopped
-     * them, they just landed on a blank dashboard and 403'd on first click.
+     * Mobile-app-only roles that must never access the web admin dashboard.
+     * Any other role (super-admin, admin, dispatcher, operator, finance, or
+     * any custom role created in Roles & Permissions) is allowed.
      */
-    private const ALLOWED_DASHBOARD_ROLES = ['super-admin', 'admin', 'dispatcher', 'finance'];
+    public const APP_ONLY_ROLES = ['driver', 'rider', 'restaurant', 'user'];
+
+    public static function hasDashboardAccess(User $user): bool
+    {
+        $roleNames = $user->getRoleNames()->all();
+        if (empty($roleNames)) {
+            return false;
+        }
+
+        return count(array_diff($roleNames, self::APP_ONLY_ROLES)) > 0;
+    }
 
     public function login()
     {
@@ -72,7 +81,7 @@ class LoginController extends Controller
                     Auth::attempt(['email' => $userfind->email, 'password' => $request->password], $remember_me);
 
                     if (Auth::check()) {
-                        if (!Auth::user()->hasAnyRole(self::ALLOWED_DASHBOARD_ROLES)) {
+                        if (!self::hasDashboardAccess(Auth::user())) {
                             Auth::logout();
                             $request->session()->invalidate();
                             $request->session()->regenerateToken();
