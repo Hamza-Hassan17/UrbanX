@@ -23,6 +23,7 @@ class Restaurant extends Model
         'special_opening_hours',
         'is_open',
         'is_active',
+        'auto_accept_orders',
         'is_approved',
         'minimum_order_amount',
         'commission_percent',
@@ -31,6 +32,7 @@ class Restaurant extends Model
     ];
 
     protected $casts = [
+        'auto_accept_orders' => 'boolean',
         'minimum_order_amount' => 'decimal:2',
         'commission_percent' => 'decimal:2',
         'sst_percent' => 'decimal:2',

@@ -997,6 +997,34 @@ class RestaurantController extends Controller
         }
     }
 
+    public function toggleAutoAccept(Request $request)
+    {
+        try {
+            $user = $request->user();
+            $restaurant = Restaurant::where('user_id', $user->id)->first();
+            if (!$restaurant) {
+                return response()->json(['message' => 'Restaurant not found'], Response::HTTP_NOT_FOUND);
+            }
+
+            if ($request->has('auto_accept_orders')) {
+                $restaurant->auto_accept_orders = $request->boolean('auto_accept_orders');
+            } else {
+                $restaurant->auto_accept_orders = !$restaurant->auto_accept_orders;
+            }
+            $restaurant->save();
+
+            return response()->json([
+                'message' => $restaurant->auto_accept_orders
+                    ? 'Auto-accept orders enabled.'
+                    : 'Auto-accept orders disabled (manual mode).',
+                'auto_accept_orders' => (bool) $restaurant->auto_accept_orders,
+            ], Response::HTTP_OK);
+        } catch (\Throwable $th) {
+            Log::error('API Toggle Auto Accept failed', ['error' => $th->getMessage()]);
+            return response()->json(['message' => 'Something went wrong!'], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+    }
+
     public function toggleStatus(Request $request)
     {
         try {

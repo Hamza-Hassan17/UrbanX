@@ -125,6 +125,44 @@ class FoodOrderFlowService
 
     public static function announceNewOrder(RestaurantOrder $order): void
     {
+        $restaurant = Restaurant::find($order->restaurant_id);
+
+        if ($restaurant && $restaurant->auto_accept_orders && $restaurant->is_active === 'active' && $restaurant->is_open === 'open' && $order->status === 'pending') {
+            $itemPrepTimes = $order->items()->with('restaurantItem')->get()
+                ->map(fn ($oi) => (int) ($oi->restaurantItem?->preparation_time ?? 0))
+                ->filter(fn ($mins) => $mins > 0);
+            $prepMinutes = max(5, min(120, $itemPrepTimes->isNotEmpty() ? (int) round($itemPrepTimes->avg()) : 20));
+            $readyAt = now()->addMinutes($prepMinutes);
+            $dispatchLeadMinutes = 8;
+            $dispatchImmediately = $prepMinutes <= ($dispatchLeadMinutes + 2);
+
+            $order->status = 'preparing';
+            $order->prep_time_minutes = $prepMinutes;
+            $order->estimated_ready_at = $readyAt;
+            $order->rider_dispatch_at = $dispatchImmediately ? now() : $readyAt->copy()->subMinutes($dispatchLeadMinutes);
+            $order->rider_dispatched_at = $dispatchImmediately ? now() : null;
+            $order->save();
+
+            if ($dispatchImmediately && $order->ride_id) {
+                Ride::where('id', $order->ride_id)->where('status', 'requested')->update(['requested_at' => now()]);
+                DeliveryAssignmentService::assignPreferredRider($order);
+                FoodDispatchService::trigger($order->ride_id);
+            }
+
+            self::broadcast($order);
+            self::notifyRestaurant(
+                $order,
+                'New Order Auto-Accepted',
+                "Order #{$order->order_number} (Rs. " . number_format((float) $order->total_price, 2) . ") was auto-accepted. Estimated ready in {$prepMinutes} mins."
+            );
+            self::notifyCustomer(
+                $order,
+                'Order accepted & preparing',
+                "{$restaurant->name} accepted your order. Estimated ready in {$prepMinutes} mins."
+            );
+            return;
+        }
+
         self::broadcast($order);
         self::notifyRestaurant(
             $order,
