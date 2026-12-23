@@ -625,17 +625,30 @@ class RestaurantController extends Controller
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            $order->status = 'accepted';
+            $prepMinutes = max(5, min(120, (int) $request->input('prep_time_minutes', 20)));
+            $readyAt = now()->addMinutes($prepMinutes);
+            $dispatchLeadMinutes = 8;
+            $dispatchImmediately = $prepMinutes <= ($dispatchLeadMinutes + 2);
+
+            $order->status = 'preparing';
+            $order->prep_time_minutes = $prepMinutes;
+            $order->estimated_ready_at = $readyAt;
+            $order->rider_dispatch_at = $dispatchImmediately ? now() : $readyAt->copy()->subMinutes($dispatchLeadMinutes);
+            $order->rider_dispatched_at = $dispatchImmediately ? now() : null;
             $order->save();
 
-            // Riders are offered the job from this moment, so their 10-minute
-            // window starts at acceptance, not when the customer ordered.
-            Ride::where('id', $order->ride_id)->where('status', 'requested')->update(['requested_at' => now()]);
-            // Admin booking with a chosen rider: he gets it now if he's free.
-            \App\Services\DeliveryAssignmentService::assignPreferredRider($order);
-            \App\Services\FoodDispatchService::trigger($order->ride_id);
+            if ($dispatchImmediately) {
+                // Riders are offered the job now so their 10-minute window starts at dispatch.
+                Ride::where('id', $order->ride_id)->where('status', 'requested')->update(['requested_at' => now()]);
+                \App\Services\DeliveryAssignmentService::assignPreferredRider($order);
+                \App\Services\FoodDispatchService::trigger($order->ride_id);
+            }
 
-            \App\Services\FoodOrderFlowService::notifyCustomer($order, 'Order accepted', "{$restaurant->name} accepted your order.");
+            \App\Services\FoodOrderFlowService::notifyCustomer(
+                $order,
+                'Order accepted & preparing',
+                "{$restaurant->name} accepted your order. Estimated ready in {$prepMinutes} mins."
+            );
 
             // Notify customer-facing listeners. A broadcast failure must never
             // fail an order that already saved successfully.
@@ -670,6 +683,76 @@ class RestaurantController extends Controller
             return response()->json([
                 'message' => 'Something went wrong!'
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    /**
+     * Extend preparation time (+5, +10, etc.) while an order is preparing.
+     */
+    public function extendPrepTime(Request $request, $order_id)
+    {
+        $validator = Validator::make($request->all(), [
+            'extra_minutes' => 'required|integer|min:1|max:60',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        try {
+            $user = $request->user();
+            $restaurant = Restaurant::where('user_id', $user->id)->first();
+            if (!$restaurant) {
+                return response()->json(['message' => 'Restaurant not found'], Response::HTTP_NOT_FOUND);
+            }
+
+            $order = RestaurantOrder::where('id', $order_id)
+                ->where('restaurant_id', $restaurant->id)
+                ->first();
+
+            if (!$order) {
+                return response()->json(['message' => 'Order not found'], Response::HTTP_NOT_FOUND);
+            }
+
+            if ($order->status !== 'preparing') {
+                return response()->json([
+                    'message' => 'Prep time can only be extended while the order is preparing.',
+                ], Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
+            $extra = (int) $request->input('extra_minutes');
+            $baseReadyAt = $order->estimated_ready_at ? \Illuminate\Support\Carbon::parse($order->estimated_ready_at) : now();
+            $newReadyAt = ($baseReadyAt->isPast() ? now() : $baseReadyAt)->addMinutes($extra);
+
+            $order->prep_time_minutes = (int) ($order->prep_time_minutes ?? 0) + $extra;
+            $order->estimated_ready_at = $newReadyAt;
+            if (!$order->rider_dispatched_at && $order->rider_dispatch_at) {
+                $order->rider_dispatch_at = $newReadyAt->copy()->subMinutes(8);
+            }
+            $order->save();
+
+            \App\Services\FoodOrderFlowService::notifyCustomer(
+                $order,
+                'Preparation Time Updated',
+                "{$restaurant->name} needs {$extra} more minutes to prepare your order."
+            );
+
+            try {
+                broadcast(new \App\Events\RestaurantOrderUpdated($order));
+            } catch (\Throwable $e) {
+                Log::error('RestaurantOrderUpdated (extendPrepTime) broadcast failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+            }
+
+            return response()->json([
+                'message' => "Preparation time extended by {$extra} minutes.",
+                'order' => $order,
+            ], Response::HTTP_OK);
+        } catch (\Throwable $th) {
+            Log::error('API Extend Prep Time failed', ['error' => $th->getMessage()]);
+            return response()->json(['message' => 'Something went wrong!'], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
     }
 

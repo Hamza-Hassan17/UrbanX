@@ -203,6 +203,7 @@ Route::middleware(['auth:sanctum', 'terms.accepted'])->group(function () {
         Route::get('/orders', [RestaurantController::class, 'getOrders']);
         Route::get('/order-details/{order_id}', [RestaurantController::class, 'getOrderDetails']);
         Route::post('/order/{order_id}/accept', [RestaurantController::class, 'acceptOrder']);
+        Route::post('/order/{order_id}/extend-prep', [RestaurantController::class, 'extendPrepTime']);
         Route::post('/order/{order_id}/reject', [RestaurantController::class, 'rejectOrder']);
         Route::post('/order/{order_id}/cancel', [RestaurantController::class, 'cancelOrder']);
         Route::post('/order/{order_id}/status', [RestaurantController::class, 'updateOrderStatus']);

@@ -18,6 +18,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('app:sweep-expired-offers')->everyMinute();
         $schedule->command('app:scan-stale-jobs')->everyMinute();
         $schedule->command('app:auto-offline-drivers')->everyMinute();
+        $schedule->command('app:process-food-order-automation')->everyMinute();
     }
 
     /**

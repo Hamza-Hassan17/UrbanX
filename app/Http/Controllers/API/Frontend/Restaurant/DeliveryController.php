@@ -739,7 +739,80 @@ class DeliveryController extends Controller
             $order->rider_latitude = $request->latitude;
             $order->rider_longitude = $request->longitude;
             $order->rider_location_updated_at = now();
+
+            $geofenceEvents = [
+                'arrived_at_restaurant' => false,
+                'arrived_at_customer' => false,
+            ];
+
+            $ride = $order->ride_id ? Ride::find($order->ride_id) : null;
+            $lat = (float) $request->latitude;
+            $lng = (float) $request->longitude;
+
+            // Phase 3: GPS geofence auto-arrival at restaurant (within 200m)
+            if (!$order->rider_arrived_restaurant_at
+                && in_array($order->status, ['accepted', 'preparing', 'ready'], true)
+                && $order->restaurant
+                && $order->restaurant->latitude !== null
+                && $order->restaurant->longitude !== null
+            ) {
+                $distToRestaurant = $this->haversineMeters(
+                    $lat,
+                    $lng,
+                    (float) $order->restaurant->latitude,
+                    (float) $order->restaurant->longitude
+                );
+                if ($distToRestaurant <= 200) {
+                    $order->rider_arrived_restaurant_at = now();
+                    $geofenceEvents['arrived_at_restaurant'] = true;
+
+                    if ($order->restaurant->user) {
+                        try {
+                            app('notificationService')->notifyUsers(
+                                [$order->restaurant->user],
+                                'Rider Arrived for Pickup',
+                                "Delivery rider has arrived to pick up order #{$order->order_number}.",
+                                'restaurant_orders',
+                                $order->id,
+                                'order_details'
+                            );
+                        } catch (\Throwable $e) {
+                            Log::warning('Rider arrived at restaurant notify failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+                        }
+                    }
+                }
+            }
+
+            // Phase 3: GPS geofence auto-arrival at customer (within 200m)
+            $custLat = $order->delivery_latitude ?? $ride?->dropoff_latitude;
+            $custLng = $order->delivery_longitude ?? $ride?->dropoff_longitude;
+            if (!$order->rider_arrived_customer_at
+                && in_array($order->status, ['picked_up', 'on_the_way'], true)
+                && $custLat !== null
+                && $custLng !== null
+            ) {
+                $distToCustomer = $this->haversineMeters($lat, $lng, (float) $custLat, (float) $custLng);
+                if ($distToCustomer <= 200) {
+                    $order->rider_arrived_customer_at = now();
+                    $geofenceEvents['arrived_at_customer'] = true;
+
+                    \App\Services\FoodOrderFlowService::notifyCustomer(
+                        $order,
+                        'Delivery Rider Arrived',
+                        'Your delivery rider has arrived at your location.'
+                    );
+                }
+            }
+
             $order->save();
+
+            if ($geofenceEvents['arrived_at_restaurant'] || $geofenceEvents['arrived_at_customer']) {
+                try {
+                    broadcast(new \App\Events\RestaurantOrderUpdated($order));
+                } catch (\Throwable $e) {
+                    Log::warning('RestaurantOrderUpdated (geofence) broadcast failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
+                }
+            }
 
             // Batch 3 Part 4 -- keep the rider's own position and sign of
             // life current too (dispatch distance + auto-offline).
@@ -755,20 +828,18 @@ class DeliveryController extends Controller
                 Log::error('RiderLocationUpdated broadcast failed', ['order_id' => $order->id, 'error' => $e->getMessage()]);
             }
 
-            if ($order->ride_id) {
-                $ride = Ride::find($order->ride_id);
-                if ($ride) {
-                    app(\App\Services\RideAnomalyDetector::class)->recordPing(
-                        $ride,
-                        $request->user(),
-                        (float) $request->latitude,
-                        (float) $request->longitude
-                    );
-                }
+            if ($ride) {
+                app(\App\Services\RideAnomalyDetector::class)->recordPing(
+                    $ride,
+                    $request->user(),
+                    $lat,
+                    $lng
+                );
             }
 
             return response()->json([
-                'message' => 'Location updated.'
+                'message' => 'Location updated.',
+                'geofence_events' => $geofenceEvents,
             ], Response::HTTP_OK);
 
         } catch (\Throwable $th) {
@@ -777,5 +848,14 @@ class DeliveryController extends Controller
                 'message' => 'Something went wrong!'
             ], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
+    }
+
+    private function haversineMeters(float $lat1, float $lng1, float $lat2, float $lng2): float
+    {
+        $earthRadius = 6371000.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLng / 2) ** 2;
+        return 2 * $earthRadius * asin(min(1.0, sqrt($a)));
     }
 }
