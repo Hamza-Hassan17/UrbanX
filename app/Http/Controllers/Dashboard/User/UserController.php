@@ -174,6 +174,21 @@ class UserController extends Controller
             $user->save();
             $user->syncRoles($request->role);
 
+            $validWorkspaces = array_keys(config('workspaces.workspaces', []));
+            $selectedWorkspaces = array_values(array_intersect(
+                (array) $request->input('workspaces', $validWorkspaces),
+                $validWorkspaces
+            ));
+            if (empty($selectedWorkspaces) && !in_array($request->role, ['driver', 'rider', 'restaurant', 'user'], true)) {
+                $selectedWorkspaces = $validWorkspaces;
+            }
+            foreach ($selectedWorkspaces as $ws) {
+                \App\Models\UserWorkspace::firstOrCreate([
+                    'user_id' => $user->id,
+                    'workspace' => $ws,
+                ]);
+            }
+
             $profile = new Profile();
             $profile->user_id = $user->id;
             $profile->first_name = $request->first_name;

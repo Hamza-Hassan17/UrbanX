@@ -115,6 +115,7 @@
                                 <th>Name</th>
                                 <th>Email</th>
                                 <th>Role</th>
+                                <th>Workspaces</th>
                                 <th>Status</th>
                                 <th style="width: 170px;">Actions</th>
                             </tr>
@@ -130,6 +131,11 @@
                                     <td class="fw-medium">{{ $account->name }}</td>
                                     <td>{{ $account->email }}</td>
                                     <td>{{ $roleLabel }}</td>
+                                    <td>
+                                        @foreach($account->allowedWorkspaces() as $ws)
+                                            <span class="badge bg-label-info me-1">{{ \Illuminate\Support\Str::title($ws) }}</span>
+                                        @endforeach
+                                    </td>
                                     <td>
                                         @if($isActive)
                                             <span class="badge bg-label-success">Active</span>
@@ -225,6 +231,15 @@
                                                     </option>
                                                 @endforeach
                                             </select>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label d-block">Workspaces</label>
+                                            @foreach(array_keys(config('workspaces.workspaces', [])) as $ws)
+                                                <label class="form-check form-check-inline">
+                                                    <input type="checkbox" name="workspaces[]" value="{{ $ws }}" class="form-check-input" checked>
+                                                    <span class="form-check-label">{{ \Illuminate\Support\Str::title($ws) }}</span>
+                                                </label>
+                                            @endforeach
                                         </div>
                                     </div>
                                 </div>
