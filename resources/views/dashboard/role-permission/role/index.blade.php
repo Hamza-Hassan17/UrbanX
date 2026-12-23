@@ -240,6 +240,14 @@
                                                         </label>
                                                     @endforeach
                                                 </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label">New Password <small class="text-muted">(optional)</small></label>
+                                                    <input type="password" name="edit_password" class="form-control" placeholder="Leave blank to keep current">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label">Confirm Password</label>
+                                                    <input type="password" name="edit_confirm_password" class="form-control" placeholder="Repeat new password">
+                                                </div>
                                             </div>
                                         </div>
                                         <div class="modal-footer">

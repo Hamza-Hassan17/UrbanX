@@ -297,11 +297,21 @@ class UserController extends Controller
         $validate = Validator::make($request->all(), [
             'edit_first_name' => 'required|string|max:255',
             'edit_last_name' => 'nullable|string|max:255',
-            'edit_role' => 'required|exists:roles,name'
+            'edit_role' => 'required|exists:roles,name',
+            'edit_password' => [
+                'nullable',
+                'string',
+                Password::min(8)
+                    ->letters()
+                    ->mixedCase()
+                    ->numbers()
+                    ->symbols(),
+            ],
+            'edit_confirm_password' => 'required_with:edit_password|same:edit_password',
         ]);
 
         if ($validate->fails()) {
-            return back()->withErrors($validate)->withInput($request->all())->with('error', 'Validation Error!');
+            return back()->withErrors($validate)->withInput($request->all())->with('error', $validate->errors()->first());
         }
 
         try {
@@ -309,6 +319,9 @@ class UserController extends Controller
 
             $user = $targetUser;
             $user->name = trim($request->edit_first_name . ' ' . ($request->edit_last_name ?? ''));
+            if ($request->filled('edit_password')) {
+                $user->password = Hash::make($request->input('edit_password'));
+            }
             $user->save();
 
             $user->syncRoles($request->edit_role);
