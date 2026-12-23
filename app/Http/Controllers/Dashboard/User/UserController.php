@@ -187,6 +187,10 @@ class UserController extends Controller
 
             DB::commit();
 
+            if ($request->boolean('from_roles_page')) {
+                return redirect()->route('dashboard.roles.index', ['tab' => 'users'])->with('success', 'User created successfully');
+            }
+
             $destination = $request->boolean('from_admin_users') ? 'dashboard.admin-users.index' : 'dashboard.user.index';
 
             return redirect()->route($destination)->with('success', 'User created successfully');

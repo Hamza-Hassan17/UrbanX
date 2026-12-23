@@ -1,212 +1,239 @@
 @extends('layouts.master')
 
-@section('title', __('Roles'))
-
-@section('css')
-<style>
-    .edit-loader {
-        width: 100%;
-    }
-
-    .edit-loader .sk-chase {
-        display: block;
-        margin: 0 auto;
-    }
-</style>
-@endsection
-
-@section('breadcrumb-items')
-    <li class="breadcrumb-item active">{{ __('Roles') }}</li>
-@endsection
+@section('title', 'Urban Roles & Permissions')
 
 @section('content')
-    <div class="container-xxl flex-grow-1 container-p-y">
-        <h4 class="mb-1">{{ __('Roles List') }}</h4>
+<div class="container-xxl flex-grow-1 container-p-y">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3 class="fw-bold mb-0">Urban Roles &amp; Permissions</h3>
+        <a href="{{ route('dashboard') }}" class="btn btn-outline-secondary btn-sm">
+            &larr; Back to Dashboard
+        </a>
+    </div>
 
-        <p class="mb-6">
-            {{ __('A role provided access to predefined menus and features so that depending on') }} <br />
-            {{ __('assigned role an administrator can have access to what user needs.') }}
-        </p>
-        <!-- Role cards -->
-        <div class="row g-6">
-            @if (isset($adminRoles) && count($adminRoles) > 0)
-                @foreach ($adminRoles as $adminRole)
-                    <div class="col-xl-4 col-lg-6 col-md-6">
-                        <div class="card">
-                            <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-center mb-4">
-                                    <h6 class="fw-normal mb-0 text-body">{{ __('Total') }} {{ count($adminRole->users) }} {{ __('users') }}</h6>
-                                    <ul class="list-unstyled d-flex align-items-center avatar-group mb-0">
-                                        <!-- Add the avatar image here based on role data -->
-                                        @if (isset($adminRole->users) && count($adminRole->users))
-                                            @foreach ($adminRole->users as $adminUser)
-                                                <li data-bs-toggle="tooltip" data-popup="tooltip-custom"
-                                                    data-bs-placement="top" title="{{ $adminUser->name }}"
-                                                    class="avatar pull-up">
-                                                    <img class="rounded-circle"
-                                                        src="{{ asset($adminUser->profile->profile_image ?? 'assets/img/default/user.png') }}"
-                                                        alt="Avatar" />
-                                                </li>
-                                            @endforeach
+    <div class="card border-top border-primary border-3">
+        <div class="card-header pb-0 border-bottom">
+            <ul class="nav nav-tabs card-header-tabs" role="tablist">
+                <li class="nav-item">
+                    <a class="nav-link {{ $tab === 'roles' ? 'active fw-semibold' : '' }}"
+                       href="{{ route('dashboard.roles.index', ['tab' => 'roles']) }}">
+                        Roles
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {{ $tab === 'users' ? 'active fw-semibold' : '' }}"
+                       href="{{ route('dashboard.roles.index', ['tab' => 'users']) }}">
+                        User Accounts
+                    </a>
+                </li>
+            </ul>
+        </div>
+
+        <div class="card-body pt-4">
+            @if($tab === 'roles')
+                @can('create role')
+                    <div class="mb-3">
+                        <a href="{{ route('dashboard.roles.create') }}" class="btn btn-primary btn-sm">
+                            + New Role
+                        </a>
+                    </div>
+                @endcan
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Role</th>
+                                <th>Type</th>
+                                <th>Users Assigned</th>
+                                <th style="width: 130px;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($allRoles as $role)
+                                @php
+                                    $isSystem = in_array($role->name, $systemRoles, true);
+                                    $displayName = \Illuminate\Support\Str::title(str_replace('-', ' ', $role->name));
+                                @endphp
+                                <tr>
+                                    <td class="fw-medium">{{ $displayName }}</td>
+                                    <td>
+                                        @if($isSystem)
+                                            <span class="badge bg-label-info">System</span>
+                                        @else
+                                            <span class="badge bg-label-secondary">Custom</span>
                                         @endif
-                                    </ul>
+                                    </td>
+                                    <td>{{ $role->users_count }}</td>
+                                    <td>
+                                        <div class="d-flex gap-2">
+                                            @can('update role')
+                                                <a href="{{ route('dashboard.roles.edit', $role->id) }}"
+                                                   class="btn btn-sm btn-icon btn-label-warning rounded-circle"
+                                                   title="Edit Role & Permissions">
+                                                    <i class="ti ti-pencil"></i>
+                                                </a>
+                                            @endcan
+                                            @can('delete role')
+                                                @if(!$isSystem)
+                                                    <form method="POST" action="{{ route('dashboard.roles.destroy', $role->id) }}"
+                                                          onsubmit="return confirm('Delete role {{ $displayName }}?');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit"
+                                                                class="btn btn-sm btn-icon btn-label-danger rounded-circle"
+                                                                title="Delete Role">
+                                                            <i class="ti ti-trash"></i>
+                                                        </button>
+                                                    </form>
+                                                @endif
+                                            @endcan
+                                        </div>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="4" class="text-center py-4 text-muted">No roles found.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            @else
+                @can('create user')
+                    <div class="mb-3">
+                        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#newLoginModal">
+                            + New Login
+                        </button>
+                    </div>
+                @endcan
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Role</th>
+                                <th>Status</th>
+                                <th style="width: 170px;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($adminUsers as $account)
+                                @php
+                                    $roleName = $account->roles->first()?->name ?? '—';
+                                    $roleLabel = \Illuminate\Support\Str::title(str_replace('-', ' ', $roleName));
+                                    $isActive = ($account->is_active ?? 'active') === 'active';
+                                @endphp
+                                <tr>
+                                    <td class="fw-medium">{{ $account->name }}</td>
+                                    <td>{{ $account->email }}</td>
+                                    <td>{{ $roleLabel }}</td>
+                                    <td>
+                                        @if($isActive)
+                                            <span class="badge bg-label-success">Active</span>
+                                        @else
+                                            <span class="badge bg-label-danger">Inactive</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if($account->id === auth()->id())
+                                            <span class="text-muted small">This is you</span>
+                                        @else
+                                            <div class="d-flex gap-2">
+                                                @can('update user')
+                                                    <a href="{{ route('dashboard.user.edit', $account->id) }}"
+                                                       class="btn btn-sm btn-icon btn-label-warning rounded-circle"
+                                                       title="Edit User & Role">
+                                                        <i class="ti ti-pencil"></i>
+                                                    </a>
+                                                    <a href="{{ route('dashboard.user.status.update', $account->id) }}"
+                                                       class="btn btn-sm btn-icon btn-label-info rounded-circle"
+                                                       title="{{ $isActive ? 'Deactivate' : 'Activate' }}">
+                                                        <i class="ti ti-power"></i>
+                                                    </a>
+                                                @endcan
+                                                @can('delete user')
+                                                    <form method="POST" action="{{ route('dashboard.user.destroy', $account->id) }}"
+                                                          onsubmit="return confirm('Delete user {{ $account->name }}?');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit"
+                                                                class="btn btn-sm btn-icon btn-label-danger rounded-circle"
+                                                                title="Delete User">
+                                                            <i class="ti ti-trash"></i>
+                                                        </button>
+                                                    </form>
+                                                @endcan
+                                            </div>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="text-center py-4 text-muted">No admin user accounts found.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                @can('create user')
+                    <div class="modal fade" id="newLoginModal" tabindex="-1" aria-hidden="true">
+                        <div class="modal-dialog">
+                            <form method="POST" action="{{ route('dashboard.user.store') }}" class="modal-content">
+                                @csrf
+                                <input type="hidden" name="from_roles_page" value="1">
+                                <div class="modal-header">
+                                    <h5 class="modal-title">Add New Login</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                 </div>
-                                <div class="d-flex justify-content-between align-items-end">
-                                    <div class="role-heading">
-                                        <h5 class="mb-1">{{ Str::title(str_replace('-', ' ', $adminRole->name)) }}</h5>
-                                        @can(['update role'])
-                                            <a href="javascript:;" data-bs-toggle="modal" data-bs-target="#editRoleModal"
-                                            class="role-edit-modal" data-role-id="{{ $adminRole->id }}"><span>{{ __('Edit Role') }}</span></a>
-                                        @endcan
+                                <div class="modal-body">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label">First Name</label>
+                                            <input type="text" name="first_name" class="form-control" value="{{ old('first_name') }}" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Last Name</label>
+                                            <input type="text" name="last_name" class="form-control" value="{{ old('last_name') }}" required>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label">Email</label>
+                                            <input type="email" name="email" class="form-control" value="{{ old('email') }}" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Password</label>
+                                            <input type="password" name="password" class="form-control" required placeholder="8+ chars, Aa1!">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Confirm Password</label>
+                                            <input type="password" name="confirm-password" class="form-control" required>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label">Role</label>
+                                            <select name="role" class="form-select" required>
+                                                <option value="">Select Role</option>
+                                                @foreach($assignableRoles as $r)
+                                                    <option value="{{ $r->name }}" {{ old('role') === $r->name ? 'selected' : '' }}>
+                                                        {{ \Illuminate\Support\Str::title(str_replace('-', ' ', $r->name)) }}
+                                                    </option>
+                                                @endforeach
+                                            </select>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" class="btn btn-primary">Create Login</button>
+                                </div>
+                            </form>
                         </div>
                     </div>
-                @endforeach
+                @endcan
             @endif
-            @can(['create role'])
-                <div class="col-xl-4 col-lg-6 col-md-6">
-                    <div class="card h-100">
-                        <div class="row h-100">
-                            <div class="col-sm-5">
-                                <div class="d-flex align-items-end h-100 justify-content-center mt-sm-0 mt-4">
-                                    <img src="{{ asset('assets/img/illustrations/add-new-roles.png') }}"
-                                        class="img-fluid mt-sm-4 mt-md-0" alt="add-new-roles" width="83" />
-                                </div>
-                            </div>
-                            <div class="col-sm-7">
-                                <div class="card-body text-sm-end text-center ps-sm-0">
-                                    <button data-bs-target="#addRoleModal" data-bs-toggle="modal"
-                                        class="btn btn-sm btn-primary mb-4 text-nowrap add-new-role">
-                                        {{ __('Add New Role') }}
-                                    </button>
-                                    <p class="mb-0">
-                                        {{ __('Add new role,') }} <br />
-                                        {{ __("if it doesn't exist.") }}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            @endcan
-            <div class="col-12">
-                <h4 class="mt-6 mb-1">{{ __('Total Roles') }}</h4>
-                <p class="mb-0">{{ __('Find all of your company’s roles.') }}</p>
-            </div>
-            <div class="col-12">
-                <!-- Role Table -->
-                <div class="card">
-                    <div class="card-datatable table-responsive">
-                        <table class="datatables-users table border-top custom-datatables">
-                            <thead>
-                                <tr>
-                                    <th>{{ __('Sr.') }}</th>
-                                    <th>{{ __('Role') }}</th>
-                                    <th>{{ __('Created Date') }}</th>
-                                    @canany(['delete role', 'update role'])<th>{{ __('Action') }}</th>@endcan
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($allRoles as $index => $allRole)
-                                    <tr>
-                                        <td>{{ $index + 1 }}</td>
-                                        <td>{{ Str::title(str_replace('-', ' ', $allRole->name)) }}</td>
-                                        <td>{{ $allRole->created_at->format('Y-m-d') }}</td>
-                                        @canany(['delete role', 'update role'])
-                                            <td class="d-flex">
-                                                @canany(['delete role'])
-                                                    @if(!($allRole->name == "admin" || $allRole->name == "super-admin"))
-                                                        <form action="{{ route('dashboard.roles.destroy', $allRole->id) }}" method="POST">
-                                                            @csrf
-                                                            @method('DELETE')
-                                                            <a href="#" type="submit" class="btn btn-icon btn-text-danger waves-effect waves-light rounded-pill delete-record delete_confirmation">
-                                                                <i class="ti ti-trash ti-md"></i>
-                                                            </a>
-                                                        </form>
-                                                    @endif
-                                                @endcan
-                                                @canany(['update role'])
-                                                    <span class="text-nowrap"><button class="btn btn-icon btn-text-success waves-effect waves-light rounded-pill me-1" data-bs-target="#editRoleModal" data-bs-toggle="modal" data-bs-dismiss="modal" data-role-id="{{ $allRole->id }}"><i class="ti ti-edit ti-md"></i></button>
-                                                @endcan
-                                            </td>
-                                        @endcan
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                <!--/ Role Table -->
-            </div>
         </div>
-        <!--/ Role cards -->
-
-        <!-- Add Role Modal -->
-        @include('dashboard.role-permission.role.sections.add-modal')
-        <!--/ Add Role Modal -->
-
-        <!-- Edit Role Modal -->
-        @include('dashboard.role-permission.role.sections.edit-modal')
-        <!-- / Edit Role Modal -->
     </div>
-@endsection
-
-@section('script')
-    <script src="{{ asset('assets/js/modal-add-role.js') }}"></script>
-    <script src="{{ asset('assets/js/modal-edit-role.js') }}"></script>
-
-    <script>
-        $(document).ready(function() {
-            $('.edit-loader').hide();
-            $('#editRoleForm').show();
-            // Event listener for edit modal opening
-            $('#editRoleModal').on('show.bs.modal', function (event) {
-                $('.edit-loader').show();
-                $('#editRoleForm').hide();
-                var button = $(event.relatedTarget);
-                var roleId = button.data('role-id');
-                fetchRoleData(roleId);
-            });
-            var editRoleRoute = "{{ route('dashboard.roles.edit', ':roleId') }}";
-            var updateRoleRoute = "{{ route('dashboard.roles.update', ':roleId') }}";
-    
-            function fetchRoleData(roleId) {
-                var url = editRoleRoute.replace(':roleId', roleId);
-                $.ajax({
-                    url: url, // Adjust API URL as necessary
-                    type: 'GET',
-                    success: function(data) {
-                        if (data.success) {
-                            var role = data.role;
-                            var rolePermissions = Object.values(data.rolePermissions); // Convert to array if necessary
-                            $('#edit_role_name').val(
-                                role.name ? role.name.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : ''
-                            );
-
-                            $('input[name="edit_permission[]"]').prop('checked', false);
-
-                            rolePermissions.forEach(function(permissionId) {
-                                $('input[name="edit_permission[]"][value="' + permissionId + '"]').prop('checked', true);
-                            });
-                            $('.edit-loader').hide();
-                            $('#editRoleForm').show();
-
-                            // ✅ Set form action dynamically using the route variable
-                            var updateUrl = updateRoleRoute.replace(':roleId', role.id);
-                            $('#editRoleForm').attr('action', updateUrl);
-                        }
-                    },
-                    error: function(xhr, status, error) {
-                        $('.edit-loader').hide();
-                        $('#editRoleForm').show();
-                        console.error('Error fetching role data:', error);
-                    }
-                });
-            }
-        });
-    </script>
-    
-
+</div>
 @endsection
