@@ -625,7 +625,15 @@ class RestaurantController extends Controller
                 ], Response::HTTP_UNPROCESSABLE_ENTITY);
             }
 
-            $prepMinutes = max(5, min(120, (int) $request->input('prep_time_minutes', 20)));
+            if ($request->filled('prep_time_minutes')) {
+                $prepMinutes = max(5, min(120, (int) $request->input('prep_time_minutes')));
+            } else {
+                $itemPrepTimes = $order->items()->with('restaurantItem')->get()
+                    ->map(fn ($oi) => (int) ($oi->restaurantItem?->preparation_time ?? 0))
+                    ->filter(fn ($mins) => $mins > 0);
+                $avgPrep = $itemPrepTimes->isNotEmpty() ? (int) round($itemPrepTimes->avg()) : 20;
+                $prepMinutes = max(5, min(120, $avgPrep));
+            }
             $readyAt = now()->addMinutes($prepMinutes);
             $dispatchLeadMinutes = 8;
             $dispatchImmediately = $prepMinutes <= ($dispatchLeadMinutes + 2);
