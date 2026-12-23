@@ -22,6 +22,16 @@ class CheckAccountActivation
         }
 
         if (Auth::check()) {
+            $currentHash = (string) Auth::user()->getAuthPassword();
+            if (!$request->session()->has('auth_password_hash')) {
+                $request->session()->put('auth_password_hash', $currentHash);
+            } elseif (!hash_equals((string) $request->session()->get('auth_password_hash'), $currentHash)) {
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                return redirect()->route('login')->with('error', 'Your password was changed. Please sign in again.');
+            }
+
             if (!\App\Http\Controllers\Auth\LoginController::hasDashboardAccess(Auth::user())) {
                 Auth::logout();
                 $request->session()->invalidate();

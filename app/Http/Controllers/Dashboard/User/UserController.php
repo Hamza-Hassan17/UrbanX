@@ -319,10 +319,20 @@ class UserController extends Controller
 
             $user = $targetUser;
             $user->name = trim($request->edit_first_name . ' ' . ($request->edit_last_name ?? ''));
-            if ($request->filled('edit_password')) {
+            $passwordChanged = $request->filled('edit_password');
+            if ($passwordChanged) {
                 $user->password = Hash::make($request->input('edit_password'));
+                $user->setRememberToken(\Illuminate\Support\Str::random(60));
             }
             $user->save();
+
+            if ($passwordChanged) {
+                // Revoke all API tokens and any database sessions so every device is logged out.
+                $user->tokens()->delete();
+                if (config('session.driver') === 'database') {
+                    DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
+                }
+            }
 
             $user->syncRoles($request->edit_role);
 

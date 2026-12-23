@@ -88,6 +88,7 @@ class LoginController extends Controller
                             return redirect()->back()->withInput($request->all())
                                 ->with('error', 'This account does not have access to the admin dashboard.');
                         }
+                        $request->session()->put('auth_password_hash', Auth::user()->getAuthPassword());
                         return redirect()->route('dashboard')->with('success', "Login successfully!");
                     } else {
                         return redirect()->back()->withInput($request->all())->with('error', 'Authentication Error');
