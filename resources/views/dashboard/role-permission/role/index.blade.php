@@ -203,6 +203,10 @@
                                             <label class="form-label">Email</label>
                                             <input type="email" name="email" class="form-control" value="{{ old('email') }}" required>
                                         </div>
+                                        <div class="col-12">
+                                            <label class="form-label">Phone <small class="text-muted">(optional)</small></label>
+                                            <input type="text" name="phone" class="form-control" value="{{ old('phone') }}" placeholder="e.g. +923001234567">
+                                        </div>
                                         <div class="col-md-6">
                                             <label class="form-label">Password</label>
                                             <input type="password" name="password" class="form-control" required placeholder="8+ chars, Aa1!">
