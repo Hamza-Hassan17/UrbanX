@@ -370,7 +370,7 @@ class CustomRideController extends Controller
         Log::info('Request Custom Ride', ['request' => $request->all()]);
         $validator = Validator::make($request->all(), [
             'vehicle_type_id' => 'required|exists:vehicle_types,id',
-            'driver_id' => 'required|exists:users,id',
+            'driver_id' => 'nullable|exists:users,id',
             'driver_id_input' => 'nullable|exists:users,id',
             'promo_code_id' => 'nullable|exists:promo_codes,id',
             'pickup_latitude' => 'required|string',
@@ -395,23 +395,75 @@ class CustomRideController extends Controller
                 'errors' => $validator->errors()
             ], Response::HTTP_BAD_REQUEST);
         }
-        $assignedDriverId = $request->driver_id_input;
-        $driver = User::role('driver')->whereHas('driverVehicle', function ($vehicle) use ($request) {
-            $vehicle->where('vehicle_type_id', $request->vehicle_type_id)
-                ->whereHas('vehicleType', fn ($type) => $type->where('is_active', 'active'));
-        })->find($request->driver_id);
-        if (!$driver || ($assignedDriverId && (int) $assignedDriverId !== $driver->id)) {
-            return response()->json(['message' => 'Select a taxi driver registered for this vehicle type.'], 422);
-        }
+        $assignedDriverId = $request->driver_id_input ?: $request->driver_id;
+        $driver = null;
 
-        if ($assignedDriverId && (
-            $driver->isOffline()
-            || (\App\Services\DispatchSettingsService::driverVerificationEnabled() && $driver->driverVerification?->status !== 'approved')
-            || \App\Services\TaxiBalanceService::isOverLimit($driver->id)
-            || Ride::where('driver_id', $driver->id)->whereIn('ride_type', ['ride', 'parcel'])
-                ->whereIn('status', ['accepted', 'en_route', 'arrived', 'started'])->exists()
-        )) {
-            return response()->json(['message' => 'This driver cannot receive a new ride. Check their availability, verification, active rides and outstanding balance.'], 422);
+        if ($assignedDriverId) {
+            $driver = User::role('driver')->whereHas('driverVehicle', function ($vehicle) use ($request) {
+                $vehicle->where('vehicle_type_id', $request->vehicle_type_id)
+                    ->whereHas('vehicleType', fn ($type) => $type->where('is_active', 'active'));
+            })->find($assignedDriverId);
+
+            if (!$driver) {
+                return response()->json(['message' => 'Select a taxi driver registered for this vehicle type.'], 422);
+            }
+
+            if ($driver->isOffline()
+                || (\App\Services\DispatchSettingsService::driverVerificationEnabled() && $driver->driverVerification?->status !== 'approved')
+                || \App\Services\TaxiBalanceService::isOverLimit($driver->id)
+                || Ride::where('driver_id', $driver->id)->whereIn('ride_type', ['ride', 'parcel'])
+                    ->whereIn('status', ['accepted', 'en_route', 'arrived', 'started'])->exists()
+            ) {
+                return response()->json(['message' => 'This driver cannot receive a new ride. Check their availability, verification, active rides and outstanding balance.'], 422);
+            }
+        } else {
+            // Auto-pick nearest eligible online driver when admin doesn't specify one.
+            $pickupLat = (float) $request->pickup_latitude;
+            $pickupLng = (float) $request->pickup_longitude;
+            $verificationEnabled = \App\Services\DispatchSettingsService::driverVerificationEnabled();
+
+            $candidates = User::role('driver')
+                ->acceptingJobs()
+                ->whereNotNull('lat')
+                ->whereNotNull('lang')
+                ->whereHas('driverVehicle', function ($vehicle) use ($request) {
+                    $vehicle->where('vehicle_type_id', $request->vehicle_type_id)
+                        ->whereHas('vehicleType', fn ($type) => $type->where('is_active', 'active'));
+                })
+                ->get();
+
+            $nearestDistance = null;
+            foreach ($candidates as $candidate) {
+                if ($verificationEnabled && $candidate->driverVerification?->status !== 'approved') {
+                    continue;
+                }
+                if (\App\Services\TaxiBalanceService::isOverLimit($candidate->id)) {
+                    continue;
+                }
+                if (Ride::where('driver_id', $candidate->id)->whereIn('ride_type', ['ride', 'parcel'])
+                    ->whereIn('status', ['accepted', 'en_route', 'arrived', 'started'])->exists()) {
+                    continue;
+                }
+                $dist = \App\Services\OfferDispatchService::haversineKm(
+                    $pickupLat,
+                    $pickupLng,
+                    (float) $candidate->lat,
+                    (float) $candidate->lang
+                );
+                if ($nearestDistance === null || $dist < $nearestDistance) {
+                    $nearestDistance = $dist;
+                    $driver = $candidate;
+                }
+            }
+
+            if (!$driver) {
+                return response()->json(['message' => 'No eligible online driver found for this vehicle type.'], 422);
+            }
+            $assignedDriverId = $driver->id;
+            $request->merge([
+                'driver_id' => $driver->id,
+                'driver_id_input' => $driver->id,
+            ]);
         }
 
         try {
