@@ -109,6 +109,7 @@
                                 <div>{{__('Drivers')}}</div>
                             </a>
                         </li>
+                        @unless(auth()->user()->hasRole('dispatcher'))
                         <li class="menu-item {{ request()->routeIs('dashboard.drivers.pending-verifications') ? 'active' : '' }}">
                             <a href="{{route('dashboard.drivers.pending-verifications')}}" class="menu-link d-flex justify-content-between align-items-center" style="color: #fff !important;">
                                 <div>{{__('Pending Verifications')}}</div>
@@ -120,6 +121,7 @@
                                 @endif
                             </a>
                         </li>
+                        @endunless
                     @endcan
                     @can(['view custom rides'])
                         <li class="menu-item {{ request()->routeIs('dashboard.custom-rides.*') ? 'active' : '' }}">
@@ -278,11 +280,13 @@
                                 <div>{{__('Delivery Riders')}}</div>
                             </a>
                         </li>
+                        @unless(auth()->user()->hasRole('dispatcher'))
                         <li class="menu-item {{ request()->routeIs('dashboard.delivery-riders.pending-verifications') ? 'active' : '' }}">
                             <a href="{{ route('dashboard.delivery-riders.pending-verifications') }}" class="menu-link" style="color: #fff !important;">
                                 <div>{{__('Pending Verifications')}}</div>
                             </a>
                         </li>
+                        @endunless
                     @endcan
                     @can('view delivery')
                     @can('assign ride')
@@ -397,6 +401,7 @@
                         </li>
                     @endcan
                     @can(['view restaurant'])
+                        @unless(auth()->user()->hasRole('dispatcher'))
                         <li class="menu-item {{ request()->routeIs('dashboard.restaurant-verifications.*') ? 'active' : '' }}">
                             <a href="{{route('dashboard.restaurant-verifications.index')}}" class="menu-link d-flex justify-content-between align-items-center" style="color: #fff !important;">
                                 <div>{{__('Restaurant Verifications')}}</div>
@@ -406,6 +411,7 @@
                                 @endif
                             </a>
                         </li>
+                        @endunless
                     @endcan
                     {{-- Orders -- omitted: no standalone dashboard list page exists yet, only an inline update route. --}}
                     {{-- Moved here from Users per the sidebar restructure spec -- restaurant owner accounts are a Restaurants concept, not a generic Users one. --}}

@@ -104,7 +104,7 @@
 
 @canany(['view driver', 'view support requests'])
     @php
-        $dashboardPendingVerifications = auth()->user()->can('view driver')
+        $dashboardPendingVerifications = (auth()->user()->can('view driver') && !auth()->user()->hasRole('dispatcher'))
             ? \App\Models\DriverVerification::where('status', 'submitted')->count()
             : 0;
         $dashboardPendingSupportRequests = auth()->user()->can('view support requests')
