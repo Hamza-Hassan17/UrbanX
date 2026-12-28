@@ -477,7 +477,7 @@ class DriverDetailsController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => 'required|string',
             'cnic_number' => 'required|string',
-            'issue_date' => $this->isRider($request->user()) ? 'nullable|string' : 'required|string',
+            'issue_date' => 'nullable|string',
             'front_picture' => 'required|image|mimes:jpeg,png,jpg,gif,svg|max_size',
             'back_picture' => 'required|image|mimes:jpeg,png,jpg,gif,svg|max_size',
         ]);
