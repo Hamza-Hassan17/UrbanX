@@ -16,13 +16,16 @@ class SupportRequestController extends Controller
         $this->authorize('view support requests');
         try {
             $status = $request->query('status');
+            $scope = $request->query('scope', session('workspace'));
 
             $requests = SupportRequest::with('driver')
+                ->when($scope === 'rides', fn ($q) => $q->where('source', 'driver'))
+                ->when($scope === 'delivery', fn ($q) => $q->whereIn('source', ['rider', 'restaurant']))
                 ->when($status, fn ($q) => $q->where('status', $status))
                 ->latest()
                 ->get();
 
-            return view('dashboard.support-requests.index', compact('requests', 'status'));
+            return view('dashboard.support-requests.index', compact('requests', 'status', 'scope'));
         } catch (\Throwable $th) {
             Log::error('Support Requests Index Failed', ['error' => $th->getMessage()]);
             return redirect()->back()->with('error', "Something went wrong! Please try again later");
@@ -34,6 +37,14 @@ class SupportRequestController extends Controller
         $this->authorize('view support requests');
         try {
             $supportRequest = SupportRequest::with(['driver', 'messages.sender'])->findOrFail($id);
+
+            $workspace = session('workspace');
+            if ($workspace === 'rides' && $supportRequest->source !== 'driver') {
+                abort(403, 'This support request belongs to the Delivery workspace.');
+            }
+            if ($workspace === 'delivery' && !in_array($supportRequest->source, ['rider', 'restaurant'], true)) {
+                abort(403, 'This support request belongs to the Rides workspace.');
+            }
 
             return view('dashboard.support-requests.show', compact('supportRequest'));
         } catch (\Throwable $th) {

@@ -200,6 +200,19 @@
                             </a>
                         </li>
                     @endcan
+                    @can(['view support requests'])
+                        <li class="menu-item {{ request()->routeIs('dashboard.support-requests.*') ? 'active' : '' }}">
+                            <a href="{{ route('dashboard.support-requests.index', ['scope' => 'rides']) }}" class="menu-link d-flex justify-content-between align-items-center" style="color: #fff !important;">
+                                <div>{{__('Support Requests')}}</div>
+                                @php
+                                    $taxiPendingSupport = \App\Models\SupportRequest::where('source', 'driver')->where('status', 'pending')->count();
+                                @endphp
+                                @if ($taxiPendingSupport > 0)
+                                    <span class="badge bg-warning rounded-pill">{{ $taxiPendingSupport }}</span>
+                                @endif
+                            </a>
+                        </li>
+                    @endcan
                 </ul>
             </li>
         @endcanany
@@ -303,6 +316,19 @@
                         <li class="menu-item {{ request()->routeIs('dashboard.settlement-requests.*') && request()->query('scope') === 'delivery' ? 'active' : '' }}">
                             <a href="{{ route('dashboard.settlement-requests.index', ['scope' => 'delivery']) }}" class="menu-link" style="color: #fff !important;">
                                 <div>{{__('Settlement Requests')}}</div>
+                            </a>
+                        </li>
+                    @endcan
+                    @can(['view support requests'])
+                        <li class="menu-item {{ request()->routeIs('dashboard.support-requests.*') ? 'active' : '' }}">
+                            <a href="{{ route('dashboard.support-requests.index', ['scope' => 'delivery']) }}" class="menu-link d-flex justify-content-between align-items-center" style="color: #fff !important;">
+                                <div>{{__('Support Requests')}}</div>
+                                @php
+                                    $deliveryPendingSupport = \App\Models\SupportRequest::whereIn('source', ['rider', 'restaurant'])->where('status', 'pending')->count();
+                                @endphp
+                                @if ($deliveryPendingSupport > 0)
+                                    <span class="badge bg-warning rounded-pill">{{ $deliveryPendingSupport }}</span>
+                                @endif
                             </a>
                         </li>
                     @endcan
