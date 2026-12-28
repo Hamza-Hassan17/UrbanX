@@ -6,61 +6,75 @@
 --}}
 <div class="row g-4">
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Orders Today') }}</h6>
-                <h3 class="fw-bold">{{ $deliveryKpis['orders_today'] }}</h3>
+        <a href="{{ route('dashboard.delivery.index') }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Orders Today') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $deliveryKpis['orders_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Food Orders') }}</h6>
-                <h3 class="fw-bold">{{ $deliveryKpis['food_today'] }}</h3>
+        <a href="{{ route('dashboard.delivery.index', ['type' => 'food']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Food Orders') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $deliveryKpis['food_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Parcel Jobs') }}</h6>
-                <h3 class="fw-bold">{{ $deliveryKpis['parcel_today'] }}</h3>
+        <a href="{{ route('dashboard.delivery.index', ['type' => 'parcel']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Parcel Jobs') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $deliveryKpis['parcel_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Completed Today') }}</h6>
-                <h3 class="fw-bold">{{ $deliveryKpis['completed_today'] }}</h3>
+        <a href="{{ route('dashboard.delivery.index', ['status' => 'completed']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Completed Today') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $deliveryKpis['completed_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Riders Online & Available') }}</h6>
-                <h3 class="fw-bold text-success">{{ $deliveryKpis['riders_available'] }}</h3>
+        <a href="{{ route('dashboard.delivery-riders.index', ['status' => 'available']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Riders Online & Available') }}</h6>
+                    <h3 class="fw-bold text-success mb-0">{{ $deliveryKpis['riders_available'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Riders Offline') }}</h6>
-                <h3 class="fw-bold text-secondary">{{ $deliveryKpis['riders_offline'] ?? 0 }}</h3>
+        <a href="{{ route('dashboard.delivery-riders.index', ['online_status' => 'offline']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Riders Offline') }}</h6>
+                    <h3 class="fw-bold text-secondary mb-0">{{ $deliveryKpis['riders_offline'] ?? 0 }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     @if ($deliveryKpis['revenue_today'] !== null)
         <div class="col-sm-4">
-            <div class="card stats-card border-0 bg-light">
-                <div class="card-body">
-                    <h6>{{ __('Revenue Today') }}</h6>
-                    <h3 class="fw-bold">{{ \App\Helpers\Helper::formatCurrency($deliveryKpis['revenue_today']) }}</h3>
+            <a href="{{ route('dashboard.rider-cash.index') }}" class="text-decoration-none text-reset d-block">
+                <div class="card stats-card border-0 bg-light">
+                    <div class="card-body">
+                        <h6>{{ __('Revenue Today') }}</h6>
+                        <h3 class="fw-bold mb-0">{{ \App\Helpers\Helper::formatCurrency($deliveryKpis['revenue_today']) }}</h3>
+                    </div>
                 </div>
-            </div>
+            </a>
         </div>
     @endif
 </div>
@@ -96,8 +110,9 @@
             }]
         },
         options: {
+            responsive: true,
             plugins: { legend: { display: false } },
-            scales: { y: { beginAtZero: true } }
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
         }
     });
 </script>

@@ -66,7 +66,10 @@ class HomeController extends Controller
         return [
             'rides_today' => Ride::whereIn('ride_type', Ride::TAXI_TYPES)->whereDate('requested_at', $today)->count(),
             'completed_today' => Ride::whereIn('ride_type', Ride::TAXI_TYPES)->whereDate('completed_at', $today)->where('status', 'completed')->count(),
-            'cancelled_today' => Ride::whereIn('ride_type', Ride::TAXI_TYPES)->whereDate('cancelled_at', $today)->where('status', 'cancelled')->count(),
+            'cancelled_today' => Ride::whereIn('ride_type', Ride::TAXI_TYPES)
+                ->where('status', 'cancelled')
+                ->whereDate(\Illuminate\Support\Facades\DB::raw('COALESCE(cancelled_at, updated_at)'), $today)
+                ->count(),
             'drivers_available' => User::role('driver')->acceptingJobs()->where('driver_status', 'available')->count(),
             'drivers_busy' => User::role('driver')->acceptingJobs()->where('driver_status', 'busy')->count(),
             // Batch 3 Part 4 -- drivers who switched themselves (or were auto-switched) offline.
@@ -88,7 +91,7 @@ class HomeController extends Controller
         $today = today();
         $canSeeRevenue = auth()->user()->can('export payroll');
 
-        $deliveryRideIdsToday = Ride::where('ride_type', 'delivery')
+        $deliveryRideIdsToday = Ride::whereIn('ride_type', ['delivery', 'parcel'])
             ->whereDate('requested_at', $today)
             ->pluck('id');
 
@@ -99,7 +102,7 @@ class HomeController extends Controller
             $date = now()->subDays($daysAgo);
             return [
                 'label' => $date->format('D'),
-                'count' => Ride::where('ride_type', 'delivery')->whereDate('requested_at', $date)->count(),
+                'count' => Ride::whereIn('ride_type', ['delivery', 'parcel'])->whereDate('requested_at', $date)->count(),
             ];
         })->values();
 
@@ -107,7 +110,7 @@ class HomeController extends Controller
             'orders_today' => $deliveryRideIdsToday->count(),
             'food_today' => $foodToday,
             'parcel_today' => $parcelToday,
-            'completed_today' => Ride::where('ride_type', 'delivery')->whereDate('completed_at', $today)->where('status', 'completed')->count(),
+            'completed_today' => Ride::whereIn('ride_type', ['delivery', 'parcel'])->whereDate('completed_at', $today)->where('status', 'completed')->count(),
             'riders_available' => User::role('rider')
                 ->acceptingJobs()
                 ->where('driver_status', 'available')
@@ -115,7 +118,7 @@ class HomeController extends Controller
             'riders_offline' => User::role('rider')->where('online_status', 'offline')
                 ->count(),
             'revenue_today' => $canSeeRevenue
-                ? (float) Ride::where('ride_type', 'delivery')->whereDate('completed_at', $today)->where('status', 'completed')->sum('total_fare')
+                ? (float) Ride::whereIn('ride_type', ['delivery', 'parcel'])->whereDate('completed_at', $today)->where('status', 'completed')->sum('total_fare')
                 : null,
             'trend' => $trend,
         ];
@@ -135,7 +138,7 @@ class HomeController extends Controller
         $canSeeRevenue = auth()->user()->can('export payroll');
 
         $ridesTrend = collect(range(6, 0))->map(fn ($daysAgo) => Ride::whereIn('ride_type', Ride::TAXI_TYPES)->whereDate('requested_at', now()->subDays($daysAgo))->count());
-        $ordersTrend = collect(range(6, 0))->map(fn ($daysAgo) => Ride::where('ride_type', 'delivery')->whereDate('requested_at', now()->subDays($daysAgo))->count());
+        $ordersTrend = collect(range(6, 0))->map(fn ($daysAgo) => Ride::whereIn('ride_type', ['delivery', 'parcel'])->whereDate('requested_at', now()->subDays($daysAgo))->count());
         $labels = collect(range(6, 0))->map(fn ($daysAgo) => now()->subDays($daysAgo)->format('D'));
 
         $revenueToday = null;
@@ -148,9 +151,12 @@ class HomeController extends Controller
 
         return [
             'rides_today' => Ride::whereIn('ride_type', Ride::TAXI_TYPES)->whereDate('requested_at', $today)->count(),
-            'orders_today' => Ride::where('ride_type', 'delivery')->whereDate('requested_at', $today)->count(),
+            'orders_today' => Ride::whereIn('ride_type', ['delivery', 'parcel'])->whereDate('requested_at', $today)->count(),
             'completed_today' => Ride::whereIn('ride_type', ['ride', 'delivery', 'parcel'])->whereDate('completed_at', $today)->where('status', 'completed')->count(),
-            'cancelled_today' => Ride::whereIn('ride_type', ['ride', 'delivery', 'parcel'])->whereDate('cancelled_at', $today)->where('status', 'cancelled')->count(),
+            'cancelled_today' => Ride::whereIn('ride_type', ['ride', 'delivery', 'parcel'])
+                ->where('status', 'cancelled')
+                ->whereDate(\Illuminate\Support\Facades\DB::raw('COALESCE(cancelled_at, updated_at)'), $today)
+                ->count(),
             'drivers_available' => User::role('driver')->acceptingJobs()->where('driver_status', 'available')->count(),
             'riders_available' => User::role('rider')->acceptingJobs()->where('driver_status', 'available')->count(),
             'revenue_today' => $revenueToday,

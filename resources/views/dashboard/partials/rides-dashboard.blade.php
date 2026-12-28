@@ -7,61 +7,75 @@
 --}}
 <div class="row g-4">
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Rides Today') }}</h6>
-                <h3 class="fw-bold">{{ $ridesKpis['rides_today'] }}</h3>
+        <a href="{{ route('dashboard.rides.index') }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Rides Today') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $ridesKpis['rides_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Completed Today') }}</h6>
-                <h3 class="fw-bold">{{ $ridesKpis['completed_today'] }}</h3>
+        <a href="{{ route('dashboard.rides.index', ['status' => 'completed']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Completed Today') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $ridesKpis['completed_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Cancelled Today') }}</h6>
-                <h3 class="fw-bold">{{ $ridesKpis['cancelled_today'] }}</h3>
+        <a href="{{ route('dashboard.rides.index', ['status' => 'cancelled']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Cancelled Today') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $ridesKpis['cancelled_today'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Drivers Online & Available') }}</h6>
-                <h3 class="fw-bold text-success">{{ $ridesKpis['drivers_available'] }}</h3>
+        <a href="{{ route('dashboard.drivers.index', ['status' => 'available']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Drivers Online & Available') }}</h6>
+                    <h3 class="fw-bold text-success mb-0">{{ $ridesKpis['drivers_available'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Drivers Busy') }}</h6>
-                <h3 class="fw-bold">{{ $ridesKpis['drivers_busy'] }}</h3>
+        <a href="{{ route('dashboard.drivers.index', ['status' => 'busy']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Drivers Busy') }}</h6>
+                    <h3 class="fw-bold mb-0">{{ $ridesKpis['drivers_busy'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Drivers Offline') }}</h6>
-                <h3 class="fw-bold text-secondary">{{ $ridesKpis['drivers_offline'] ?? 0 }}</h3>
+        <a href="{{ route('dashboard.drivers.index', ['online_status' => 'offline']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Drivers Offline') }}</h6>
+                    <h3 class="fw-bold text-secondary mb-0">{{ $ridesKpis['drivers_offline'] ?? 0 }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     @if ($ridesKpis['revenue_today'] !== null)
         <div class="col-sm-4">
-            <div class="card stats-card border-0 bg-light">
-                <div class="card-body">
-                    <h6>{{ __('Revenue Today') }}</h6>
-                    <h3 class="fw-bold">{{ \App\Helpers\Helper::formatCurrency($ridesKpis['revenue_today']) }}</h3>
+            <a href="{{ route('dashboard.driver-balances.index') }}" class="text-decoration-none text-reset d-block">
+                <div class="card stats-card border-0 bg-light">
+                    <div class="card-body">
+                        <h6>{{ __('Revenue Today') }}</h6>
+                        <h3 class="fw-bold mb-0">{{ \App\Helpers\Helper::formatCurrency($ridesKpis['revenue_today']) }}</h3>
+                    </div>
                 </div>
-            </div>
+            </a>
         </div>
     @endif
 </div>
@@ -101,8 +115,9 @@
             }]
         },
         options: {
+            responsive: true,
             plugins: { legend: { display: false } },
-            scales: { y: { beginAtZero: true } }
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
         }
     });
 </script>

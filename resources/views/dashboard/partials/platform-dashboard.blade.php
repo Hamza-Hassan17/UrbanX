@@ -24,36 +24,44 @@
     <div class="col-xl-8 col-lg-6">
         <div class="row g-4">
             <div class="col-sm-3">
-                <div class="card stats-card border-0 bg-light">
-                    <div class="card-body">
-                        <h6>{{ __('Rides Today') }}</h6>
-                        <h3 class="fw-bold">{{ $platformKpis['rides_today'] }}</h3>
+                <a href="{{ route('dashboard.rides.index') }}" class="text-decoration-none text-reset d-block">
+                    <div class="card stats-card border-0 bg-light">
+                        <div class="card-body">
+                            <h6>{{ __('Rides Today') }}</h6>
+                            <h3 class="fw-bold mb-0">{{ $platformKpis['rides_today'] }}</h3>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <div class="col-sm-3">
-                <div class="card stats-card border-0 bg-light">
-                    <div class="card-body">
-                        <h6>{{ __('Orders Today') }}</h6>
-                        <h3 class="fw-bold">{{ $platformKpis['orders_today'] }}</h3>
+                <a href="{{ route('dashboard.delivery.index') }}" class="text-decoration-none text-reset d-block">
+                    <div class="card stats-card border-0 bg-light">
+                        <div class="card-body">
+                            <h6>{{ __('Orders Today') }}</h6>
+                            <h3 class="fw-bold mb-0">{{ $platformKpis['orders_today'] }}</h3>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <div class="col-sm-3">
-                <div class="card stats-card border-0 bg-light">
-                    <div class="card-body">
-                        <h6>{{ __('Completed Today') }}</h6>
-                        <h3 class="fw-bold">{{ $platformKpis['completed_today'] }}</h3>
+                <a href="{{ route('dashboard.rides.index', ['status' => 'completed']) }}" class="text-decoration-none text-reset d-block">
+                    <div class="card stats-card border-0 bg-light">
+                        <div class="card-body">
+                            <h6>{{ __('Completed Today') }}</h6>
+                            <h3 class="fw-bold mb-0">{{ $platformKpis['completed_today'] }}</h3>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
             <div class="col-sm-3">
-                <div class="card stats-card border-0 bg-light">
-                    <div class="card-body">
-                        <h6>{{ __('Cancelled Today') }}</h6>
-                        <h3 class="fw-bold">{{ $platformKpis['cancelled_today'] }}</h3>
+                <a href="{{ route('dashboard.rides.index', ['status' => 'cancelled']) }}" class="text-decoration-none text-reset d-block">
+                    <div class="card stats-card border-0 bg-light">
+                        <div class="card-body">
+                            <h6>{{ __('Cancelled Today') }}</h6>
+                            <h3 class="fw-bold mb-0">{{ $platformKpis['cancelled_today'] }}</h3>
+                        </div>
                     </div>
-                </div>
+                </a>
             </div>
         </div>
     </div>
@@ -61,29 +69,35 @@
 
 <div class="row g-4 mt-1">
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Drivers Available') }}</h6>
-                <h3 class="fw-bold text-success">{{ $platformKpis['drivers_available'] }}</h3>
+        <a href="{{ route('dashboard.drivers.index', ['status' => 'available']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Drivers Available') }}</h6>
+                    <h3 class="fw-bold text-success mb-0">{{ $platformKpis['drivers_available'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     <div class="col-sm-4">
-        <div class="card stats-card border-0 bg-light">
-            <div class="card-body">
-                <h6>{{ __('Riders Available') }}</h6>
-                <h3 class="fw-bold text-success">{{ $platformKpis['riders_available'] }}</h3>
+        <a href="{{ route('dashboard.delivery-riders.index', ['status' => 'available']) }}" class="text-decoration-none text-reset d-block">
+            <div class="card stats-card border-0 bg-light">
+                <div class="card-body">
+                    <h6>{{ __('Riders Available') }}</h6>
+                    <h3 class="fw-bold text-success mb-0">{{ $platformKpis['riders_available'] }}</h3>
+                </div>
             </div>
-        </div>
+        </a>
     </div>
     @if ($platformKpis['revenue_today'] !== null)
         <div class="col-sm-4">
-            <div class="card stats-card border-0 bg-light">
-                <div class="card-body">
-                    <h6>{{ __('Revenue Today') }}</h6>
-                    <h3 class="fw-bold">{{ \App\Helpers\Helper::formatCurrency($platformKpis['revenue_today']) }}</h3>
+            <a href="{{ route('dashboard.finance.reports') }}" class="text-decoration-none text-reset d-block">
+                <div class="card stats-card border-0 bg-light">
+                    <div class="card-body">
+                        <h6>{{ __('Revenue Today') }}</h6>
+                        <h3 class="fw-bold mb-0">{{ \App\Helpers\Helper::formatCurrency($platformKpis['revenue_today']) }}</h3>
+                    </div>
                 </div>
-            </div>
+            </a>
         </div>
     @endif
 </div>
@@ -175,8 +189,9 @@
             ]
         },
         options: {
+            responsive: true,
             plugins: { legend: { display: true } },
-            scales: { y: { beginAtZero: true } }
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
         }
     });
 </script>
