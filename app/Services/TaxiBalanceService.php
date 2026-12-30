@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Ride;
 use App\Models\RiderCashLedger;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,99 @@ class TaxiBalanceService
     public static function currentBalance(int $driverId): float
     {
         return RiderCashService::currentBalance($driverId);
+    }
+
+    /**
+     * Split the driver's current unpaid balance into SST and Commission
+     * portions by walking ledger debits in FIFO order against total
+     * settled payments, reading each ride's fare_breakdown snapshot.
+     *
+     * @return array{sst_owed: float, commission_owed: float, total_owed: float}
+     */
+    public static function owedBreakdown(int $driverId): array
+    {
+        $totalOwed = round(max(0.0, self::currentBalance($driverId)), 2);
+        if ($totalOwed <= 0) {
+            return [
+                'sst_owed' => 0.0,
+                'commission_owed' => 0.0,
+                'total_owed' => 0.0,
+            ];
+        }
+
+        $remainingSettled = (float) RiderCashLedger::where('rider_id', $driverId)
+            ->where('entry_type', 'settled')
+            ->sum('amount');
+
+        $debits = RiderCashLedger::where('rider_id', $driverId)
+            ->whereIn('entry_type', ['owed', 'collected'])
+            ->orderBy('id')
+            ->get(['id', 'entry_type', 'amount', 'reference_type', 'reference_id']);
+
+        $rideIds = $debits
+            ->where('entry_type', 'owed')
+            ->where('reference_type', Ride::class)
+            ->pluck('reference_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $ridesById = $rideIds->isNotEmpty()
+            ? Ride::whereIn('id', $rideIds)->get(['id', 'fare_breakdown'])->keyBy('id')
+            : collect();
+
+        $sstOwed = 0.0;
+        $commissionOwed = 0.0;
+        $otherOwed = 0.0;
+
+        foreach ($debits as $entry) {
+            $amount = (float) $entry->amount;
+            if ($amount <= 0) {
+                continue;
+            }
+
+            if ($remainingSettled >= $amount) {
+                $remainingSettled -= $amount;
+                continue;
+            }
+
+            $unpaid = $amount - $remainingSettled;
+            $remainingSettled = 0.0;
+
+            if ($entry->entry_type === 'owed' && $entry->reference_type === Ride::class && $entry->reference_id) {
+                $fb = $ridesById->get($entry->reference_id)?->fare_breakdown ?? [];
+                $rideSst = (float) ($fb['customer_sst'] ?? 0) + (float) ($fb['sst_amount'] ?? 0);
+                $rideComm = (float) ($fb['customer_platform_fee'] ?? 0) + (float) ($fb['commission_amount'] ?? 0);
+                $fbTotal = $rideSst + $rideComm;
+
+                if ($fbTotal > 0) {
+                    $sstOwed += $unpaid * ($rideSst / $fbTotal);
+                    $commissionOwed += $unpaid * ($rideComm / $fbTotal);
+                    continue;
+                }
+            }
+
+            $otherOwed += $unpaid;
+        }
+
+        $sstOwed = round($sstOwed, 2);
+        $commissionOwed = round($commissionOwed, 2);
+        $splitSum = round($sstOwed + $commissionOwed, 2);
+
+        if ($splitSum > $totalOwed && $splitSum > 0) {
+            $scale = $totalOwed / $splitSum;
+            $sstOwed = round($sstOwed * $scale, 2);
+            $commissionOwed = round(max(0.0, $totalOwed - $sstOwed), 2);
+        } elseif ($otherOwed <= 0.001 && $splitSum > 0 && abs($totalOwed - $splitSum) <= 0.05) {
+            // Reconcile tiny rounding differences so sst_owed + commission_owed === total_owed.
+            $commissionOwed = round(max(0.0, $totalOwed - $sstOwed), 2);
+        }
+
+        return [
+            'sst_owed' => $sstOwed,
+            'commission_owed' => $commissionOwed,
+            'total_owed' => $totalOwed,
+        ];
     }
 
     /**

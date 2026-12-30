@@ -1133,6 +1133,7 @@ class RideController extends Controller
             $cashLimit = \App\Services\FareBreakdownService::riderCashLimit();
             $outstandingBalance = \App\Services\TaxiBalanceService::currentBalance($driverId);
             $outstandingLimit = \App\Services\DispatchSettingsService::taxiOutstandingLimit();
+            $owedBreakdown = \App\Services\TaxiBalanceService::owedBreakdown($driverId);
 
             return response()->json([
                 'rows' => $rows,
@@ -1147,6 +1148,9 @@ class RideController extends Controller
                 'outstanding_balance' => $outstandingBalance,
                 'outstanding_limit' => $outstandingLimit,
                 'outstanding_over_limit' => $outstandingBalance >= $outstandingLimit,
+                'sst_owed' => $owedBreakdown['sst_owed'],
+                'commission_owed' => $owedBreakdown['commission_owed'],
+                'total_owed' => $owedBreakdown['total_owed'],
             ], Response::HTTP_OK);
         } catch (\Throwable $th) {
             Log::error('Driver Earnings Failed', ['error' => $th->getMessage()]);
