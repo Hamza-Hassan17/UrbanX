@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\RestaurantOrder;
 use App\Models\Ride;
 use App\Models\RiderCashLedger;
 use App\Models\User;
@@ -26,11 +27,12 @@ class TaxiBalanceService
     }
 
     /**
-     * Split the driver's current unpaid balance into SST and Commission
-     * portions by walking ledger debits in FIFO order against total
-     * settled payments, reading each ride's fare_breakdown snapshot.
+     * Split the driver's or delivery rider's current unpaid balance into
+     * SST, Commission, and Total Owed portions by walking ledger debits
+     * in FIFO order against total settled payments, reading each ride's
+     * or food order's fare_breakdown snapshot.
      *
-     * @return array{sst_owed: float, commission_owed: float, total_owed: float}
+     * @return array{sst_owed: float, commission_owed: float, delivery_sst_owed: float, total_owed: float}
      */
     public static function owedBreakdown(int $driverId): array
     {
@@ -39,6 +41,7 @@ class TaxiBalanceService
             return [
                 'sst_owed' => 0.0,
                 'commission_owed' => 0.0,
+                'delivery_sst_owed' => 0.0,
                 'total_owed' => 0.0,
             ];
         }
@@ -53,8 +56,14 @@ class TaxiBalanceService
             ->get(['id', 'entry_type', 'amount', 'reference_type', 'reference_id']);
 
         $rideIds = $debits
-            ->where('entry_type', 'owed')
             ->where('reference_type', Ride::class)
+            ->pluck('reference_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        $orderIds = $debits
+            ->where('reference_type', RestaurantOrder::class)
             ->pluck('reference_id')
             ->filter()
             ->unique()
@@ -64,7 +73,12 @@ class TaxiBalanceService
             ? Ride::whereIn('id', $rideIds)->get(['id', 'fare_breakdown'])->keyBy('id')
             : collect();
 
+        $ordersById = $orderIds->isNotEmpty()
+            ? RestaurantOrder::whereIn('id', $orderIds)->get(['id', 'fare_breakdown'])->keyBy('id')
+            : collect();
+
         $sstOwed = 0.0;
+        $deliverySstOwed = 0.0;
         $commissionOwed = 0.0;
         $otherOwed = 0.0;
 
@@ -80,17 +94,37 @@ class TaxiBalanceService
             }
 
             $unpaid = $amount - $remainingSettled;
+            $unpaidRatio = $unpaid / $amount;
             $remainingSettled = 0.0;
 
-            if ($entry->entry_type === 'owed' && $entry->reference_type === Ride::class && $entry->reference_id) {
+            if ($entry->reference_type === Ride::class && $entry->reference_id) {
                 $fb = $ridesById->get($entry->reference_id)?->fare_breakdown ?? [];
                 $rideSst = (float) ($fb['customer_sst'] ?? 0) + (float) ($fb['sst_amount'] ?? 0);
                 $rideComm = (float) ($fb['customer_platform_fee'] ?? 0) + (float) ($fb['commission_amount'] ?? 0);
                 $fbTotal = $rideSst + $rideComm;
 
-                if ($fbTotal > 0) {
+                if ($entry->entry_type === 'owed' && $fbTotal > 0) {
                     $sstOwed += $unpaid * ($rideSst / $fbTotal);
                     $commissionOwed += $unpaid * ($rideComm / $fbTotal);
+                    continue;
+                } elseif ($entry->entry_type === 'collected' && $rideSst > 0) {
+                    $partSst = min($unpaid, $rideSst * $unpaidRatio);
+                    $sstOwed += $partSst;
+                    $deliverySstOwed += $partSst;
+                    $otherOwed += max(0.0, $unpaid - $partSst);
+                    continue;
+                }
+            } elseif ($entry->reference_type === RestaurantOrder::class && $entry->reference_id) {
+                $fb = $ordersById->get($entry->reference_id)?->fare_breakdown ?? [];
+                $orderSst = (float) ($fb['sst_amount'] ?? 0)
+                    + (float) ($fb['delivery_sst'] ?? 0)
+                    + (float) ($fb['restaurant_sst_amount'] ?? 0);
+
+                if ($orderSst > 0) {
+                    $partSst = min($unpaid, $orderSst * $unpaidRatio);
+                    $sstOwed += $partSst;
+                    $deliverySstOwed += $partSst;
+                    $otherOwed += max(0.0, $unpaid - $partSst);
                     continue;
                 }
             }
@@ -98,7 +132,8 @@ class TaxiBalanceService
             $otherOwed += $unpaid;
         }
 
-        $sstOwed = round($sstOwed, 2);
+        $sstOwed = round(min($sstOwed, $totalOwed), 2);
+        $deliverySstOwed = round(min($deliverySstOwed, $totalOwed), 2);
         $commissionOwed = round($commissionOwed, 2);
         $splitSum = round($sstOwed + $commissionOwed, 2);
 
@@ -114,6 +149,7 @@ class TaxiBalanceService
         return [
             'sst_owed' => $sstOwed,
             'commission_owed' => $commissionOwed,
+            'delivery_sst_owed' => $deliverySstOwed,
             'total_owed' => $totalOwed,
         ];
     }

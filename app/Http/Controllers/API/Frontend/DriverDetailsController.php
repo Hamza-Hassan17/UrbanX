@@ -103,6 +103,7 @@ class DriverDetailsController extends Controller
             return response()->json([
                 'vehicle' => $data,
                 'vehicle_types' => $vehicleTypes,
+                'can_edit_vehicle' => $user->driverVerification?->status !== 'submitted',
             ] + $this->lockMeta($user), Response::HTTP_OK);
         } catch (\Throwable $th) {
             Log::error('API Vehicle Details failed', ['error' => $th->getMessage()]);
@@ -123,11 +124,20 @@ class DriverDetailsController extends Controller
 
     public function updateVehicleDetails(Request $request)
     {
-        if ($this->documentsLocked($request->user())) {
-            return $this->lockedResponse($request->user());
+        $user = $request->user();
+        $verification = $user->driverVerification;
+
+        // While already under review, keep locked so admin reviews a stable snapshot.
+        // Approved drivers ARE allowed to change their vehicle type/details --
+        // saving resets verification back to 'submitted' for admin re-approval.
+        if ($verification?->status === 'submitted') {
+            return $this->lockedResponse($user);
         }
 
-        $isRider = $this->isRider($request->user());
+        $isRider = $this->isRider($user);
+        $existingVehicle = DriverVehicle::where('driver_id', $user->id)->first();
+        $hasExistingImages = $existingVehicle && !empty(json_decode((string) $existingVehicle->vehicle_images, true));
+        $hasExistingRegPaper = $existingVehicle && !empty($existingVehicle->registration_paper);
 
         // Delivery riders only ride bikes, so the app doesn't have to ask.
         if ($isRider && !$request->filled('vehicle_type_id')) {
@@ -144,9 +154,11 @@ class DriverDetailsController extends Controller
             'vehicle_color' => 'nullable|string',
             'vehicle_year' => 'nullable|string',
             'vehicle_plate_number' => $isRider ? 'required|string' : 'nullable|string',
-            'vehicle_images' => $isRider ? 'required|array|min:1|max:4' : 'required|array|size:4',
+            'vehicle_images' => $hasExistingImages
+                ? ($isRider ? 'nullable|array|min:1|max:4' : 'nullable|array|size:4')
+                : ($isRider ? 'required|array|min:1|max:4' : 'required|array|size:4'),
             'vehicle_images.*' => 'image|mimes:jpeg,png,jpg,gif,svg|max_size',
-            'registration_paper' => ($isRider ? 'nullable' : 'required') . '|image|mimes:jpeg,png,jpg,gif,svg|max_size',
+            'registration_paper' => (($isRider || $hasExistingRegPaper) ? 'nullable' : 'required') . '|image|mimes:jpeg,png,jpg,gif,svg|max_size',
             // Size checked below (videos get their own, bigger limit).
             'vehicle_video' => 'nullable|file|mimes:mp4,mov,avi,3gp,mkv,webm',
         ]);
@@ -175,14 +187,8 @@ class DriverDetailsController extends Controller
         }
 
         try {
-            $user = $request->user();
-
-            $driverVehicle = DriverVehicle::where('driver_id', $user->id)->first();
-
-            if (!$driverVehicle) {
-                $driverVehicle = new DriverVehicle();
-                $driverVehicle->driver_id = $user->id;
-            }
+            $driverVehicle = $existingVehicle ?: new DriverVehicle();
+            $driverVehicle->driver_id = $user->id;
 
             $driverVehicle->vehicle_type_id = $request->input('vehicle_type_id');
             $driverVehicle->vehicle_name = $request->input('vehicle_name') ?: VehicleType::find($request->vehicle_type_id)->name;
@@ -192,17 +198,16 @@ class DriverDetailsController extends Controller
             $driverVehicle->vehicle_year = $request->input('vehicle_year');
             $driverVehicle->vehicle_plate_number = $request->input('vehicle_plate_number');
 
-            // The 4 new photos replace the old set (they used to pile up
-            // after every re-upload).
-            $images = [];
+            // Replace photos only when new ones are uploaded; otherwise keep existing.
             if ($request->hasFile('vehicle_images')) {
+                $images = [];
                 foreach ($request->file('vehicle_images') as $image) {
-                    $path = $image->store('uploads/vehicle-images', 'public');
-                    $images[] = $path;
+                    $images[] = $image->store('uploads/vehicle-images', 'public');
                 }
+                $driverVehicle->vehicle_images = json_encode($images);
+            } else {
+                $images = json_decode((string) $driverVehicle->vehicle_images, true) ?: [];
             }
-
-            $driverVehicle->vehicle_images = json_encode($images);
 
             if ($request->hasFile('registration_paper')) {
                 $driverVehicle->registration_paper = $request->file('registration_paper')->store('uploads/vehicle-registration', 'public');
@@ -217,8 +222,41 @@ class DriverDetailsController extends Controller
 
             $driverVehicle->save();
 
+            // If driver was already approved, any vehicle change requires admin re-approval.
+            $requiresReapproval = false;
+            if ($verification && $verification->status === 'approved') {
+                $verification->status = 'submitted';
+                $verification->submitted_at = now();
+                $verification->reviewed_by = null;
+                $verification->reviewed_at = null;
+                $verification->rejection_reason = null;
+                $verification->save();
+                $requiresReapproval = true;
+
+                try {
+                    $who = $isRider ? 'Rider' : 'Driver';
+                    $admins = User::role(\App\Http\Controllers\Dashboard\User\UserController::ADMIN_PANEL_ROLES)->get();
+                    if ($admins->isNotEmpty()) {
+                        app('notificationService')->notifyUsers(
+                            $admins,
+                            "{$who} Vehicle Updated — Review Required",
+                            "{$user->name} changed their vehicle details ({$driverVehicle->vehicleType->name}). Please re-verify.",
+                            'drivers',
+                            $user->id,
+                            'pending_verifications'
+                        );
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning('Vehicle update admin notification failed', ['driver_id' => $user->id, 'error' => $e->getMessage()]);
+                }
+            }
+
             return response()->json([
-                'message' => 'Vehicle details updated successfully',
+                'message' => $requiresReapproval
+                    ? 'Vehicle details updated and sent for admin approval.'
+                    : 'Vehicle details updated successfully',
+                'requires_reapproval' => $requiresReapproval,
+                'verification_status' => $user->fresh()->driverVerification?->status ?? 'not_submitted',
                 'vehicle' => [
                     'vehicle_type' => $driverVehicle->vehicleType->name,
                     'vehicle_type_id' => $driverVehicle->vehicle_type_id,
@@ -229,7 +267,7 @@ class DriverDetailsController extends Controller
                     'vehicle_color' => $driverVehicle->vehicle_color,
                     'vehicle_year' => $driverVehicle->vehicle_year,
                     'vehicle_plate_number' => $driverVehicle->vehicle_plate_number,
-                    'vehicle_images' => $images,
+                    'vehicle_images' => array_map(fn ($img) => Storage::url($img), $images),
                     'registration_paper' => $driverVehicle->registration_paper ? Storage::url($driverVehicle->registration_paper) : null,
                     'vehicle_video' => $driverVehicle->vehicle_video ? Storage::url($driverVehicle->vehicle_video) : null,
                 ]

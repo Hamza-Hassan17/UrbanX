@@ -80,7 +80,7 @@ class ProfileController extends Controller
     public function update(Request $request, string $id)
     {
         $validator = Validator::make($request->all(), [
-            'profile_image' => 'nullable|image|mimes:jpeg,png,jpg|max_size',
+            'profile_image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max_size',
             'first_name' => 'required|string|max:255',
             'last_name' => 'nullable|string|max:255',
             'dob' => 'nullable|date',
@@ -136,15 +136,16 @@ class ProfileController extends Controller
             $profile->github_url = $request->github_url;
 
             if ($request->hasFile('profile_image')) {
-                if (isset($profile->profile_image) && File::exists(public_path($profile->profile_image))) {
+                if (!empty($profile->profile_image) && File::exists(public_path($profile->profile_image))) {
                     File::delete(public_path($profile->profile_image));
                 }
 
                 $profileImage = $request->file('profile_image');
-                $profileImage_ext = $profileImage->getClientOriginalExtension();
-                $profileImage_name = time() . '_profileImage.' . $profileImage_ext;
+                $profileImage_ext = strtolower($profileImage->getClientOriginalExtension());
+                $profileImage_name = time() . '_' . $currentUser->id . '_profileImage.' . $profileImage_ext;
 
                 $profileImage_path = 'uploads/profile-images';
+                File::ensureDirectoryExists(public_path($profileImage_path), 0755, true);
                 $profileImage->move(public_path($profileImage_path), $profileImage_name);
                 $profile->profile_image = $profileImage_path . "/" . $profileImage_name;
             }

@@ -397,6 +397,7 @@ class CustomRideController extends Controller
         }
         $assignedDriverId = $request->driver_id_input ?: $request->driver_id;
         $driver = null;
+        $autoAssigned = false;
 
         if ($assignedDriverId) {
             $driver = User::role('driver')->whereHas('driverVehicle', function ($vehicle) use ($request) {
@@ -460,6 +461,7 @@ class CustomRideController extends Controller
                 return response()->json(['message' => 'No eligible online driver found for this vehicle type.'], 422);
             }
             $assignedDriverId = $driver->id;
+            $autoAssigned = true;
             $request->merge([
                 'driver_id' => $driver->id,
                 'driver_id_input' => $driver->id,
@@ -540,12 +542,12 @@ class CustomRideController extends Controller
                 ? \Carbon\Carbon::parse($request->scheduled_pickup_at, 'Asia/Karachi')->utc()
                 : null;
 
-            if($request->driver_id_input){
+            if ($assignedDriverId) {
                 $ride = new Ride();
                 $ride->passenger_id = $passenger->id;
                 $ride->booking_passenger_name = $request->passenger_name;
                 // Keep the assignment requested so get-rides exposes it to the selected driver.
-                $ride->driver_id = $request->driver_id_input;
+                $ride->driver_id = $assignedDriverId;
                 $ride->vehicle_type_id = $request->vehicle_type_id;
                 $ride->promo_code_id = $request->promo_code_id;
                 $ride->pickup_latitude = $request->pickup_latitude;
@@ -601,7 +603,10 @@ class CustomRideController extends Controller
 
             return response()->json([
                 'ride_id' => $ride->id,
-                'message' => 'Custom Ride requested successfully!',
+                'driver_id' => $ride->driver_id,
+                'driver_name' => $driver?->name,
+                'auto_assigned' => $autoAssigned,
+                'message' => $driver ? "Ride assigned to {$driver->name}!" : 'Custom Ride requested successfully!',
             ], Response::HTTP_OK);
         } catch (\Throwable $th) {
             DB::rollBack();

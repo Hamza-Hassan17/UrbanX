@@ -6,21 +6,27 @@
             @csrf
             @method('PUT')
             <div class="d-flex align-items-start align-items-sm-center gap-6 mb-5">
-                <img src="{{ asset($profile->profile_image ?? 'assets/img/default/user.png') }}" alt="user-avatar"
-                    class="d-block w-px-100 h-px-100 rounded" id="uploadedAvatar" />
+                @php
+                    $settingAvatar = !empty($profile->profile_image) && file_exists(public_path($profile->profile_image))
+                        ? asset($profile->profile_image)
+                        : asset('assets/img/default/user.png');
+                @endphp
+                <img src="{{ $settingAvatar }}" alt="user-avatar"
+                    class="d-block w-px-100 h-px-100 rounded" style="object-fit: cover;" id="uploadedAvatar"
+                    onerror="this.onerror=null;this.src='{{ asset('assets/img/default/user.png') }}';" />
                 <div class="button-wrapper">
                     <label for="upload"
                         class="btn btn-primary me-3 mb-4 @error('profile_image') is-invalid @enderror">
                         <span class="d-none d-sm-block">{{ __('Upload new photo') }}</span>
                         <i class="ti ti-upload d-block d-sm-none"></i>
                         <input type="file" id="upload" class="account-file-input" name="profile_image" hidden
-                            accept="image/png, image/jpeg" />
+                            accept="image/png, image/jpeg, image/webp" />
                     </label>
                     <button type="button" class="btn btn-label-secondary account-image-reset mb-4">
                         <i class="ti ti-refresh-dot d-block d-sm-none"></i>
                         <span class="d-none d-sm-block">{{ __('Reset') }}</span>
                     </button>
-                    <div>{{ __('Allowed JPG, JPEG, or PNG. Max size of') }} {{ \App\Helpers\Helper::getMaxUploadSize() }}</div>
+                    <div>{{ __('Allowed JPG, JPEG, PNG, or WEBP. Max size of') }} {{ \App\Helpers\Helper::getMaxUploadSize() }}</div>
                     @error('profile_image')
                         <span class="text-danger d-block">
                             <strong>{{ $message }}</strong>

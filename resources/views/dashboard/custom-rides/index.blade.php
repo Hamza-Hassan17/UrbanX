@@ -1630,7 +1630,7 @@
                 /* ======================
                 VALIDATIONS (VALUES)
                 ====================== */
-                if (!driverId) return showNotification('Please select a driver!', 'error');
+                // driverId is optional: when omitted, the backend automatically picks the nearest eligible online driver from pickup.
                 if (!vehicleTypeId) return showNotification('Please select a vehicle type!', 'error');
                 if (!pickup) return showNotification('Please select pickup location!', 'error');
                 if (!destination) return showNotification('Please select destination location!', 'error');
@@ -1670,7 +1670,7 @@
                         },
                         body: JSON.stringify({
                             vehicle_type_id: vehicleTypeId,
-                            driver_id: driverId,
+                            driver_id: driverId || null,
                             promo_code_id: null,
                             pickup_latitude: pickupCoordinates[0].toString(),
                             pickup_longitude: pickupCoordinates[1].toString(),
@@ -1683,7 +1683,7 @@
                             total_fare: fareEl.textContent.replace('Rs ', '').trim(),
                             passenger_name: passengerName,
                             passenger_phone: passengerPhone,
-                            driver_id_input: driver_id_input.value || null,
+                            driver_id_input: driver_id_input?.value || null,
                         })
                     });
 
@@ -1694,7 +1694,9 @@
                         button.style.backgroundColor = '#10b981';
 
                         showNotification(
-                            `Ride assigned successfully! Ride ID: ${result.ride_id}`,
+                            result.driver_name
+                                ? `Ride #${result.ride_id} assigned to ${result.driver_name}${result.auto_assigned ? ' (nearest available driver)' : ''}!`
+                                : `Ride assigned successfully! Ride ID: ${result.ride_id}`,
                             'success'
                         );
 

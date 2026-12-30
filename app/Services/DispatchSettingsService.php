@@ -79,6 +79,16 @@ class DispatchSettingsService
         return (float) (SystemSetting::first()?->taxi_outstanding_limit ?? 5000.00);
     }
 
+    public static function offlineSettlementEnabled(): bool
+    {
+        $setting = SystemSetting::first();
+        if (!$setting || $setting->offline_settlement_enabled === null) {
+            return true;
+        }
+
+        return (bool) $setting->offline_settlement_enabled;
+    }
+
     /**
      * Single switch for every driver-verification gate in the app --
      * flip this one line to `true` to re-enable all of them at once:

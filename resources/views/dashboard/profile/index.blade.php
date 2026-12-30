@@ -30,8 +30,14 @@
                 </div>
                 <div class="user-profile-header d-flex flex-column flex-lg-row text-sm-start text-center mb-5">
                     <div class="flex-shrink-0 mt-n2 mx-sm-0 mx-auto">
-                        <img src="{{ asset($profile->profile_image ?? 'assets/img/default/user.png') }}" alt="user image"
-                            class="d-block h-auto ms-0 ms-sm-6 rounded user-profile-img" />
+                        @php
+                            $profileAvatar = !empty($profile->profile_image) && file_exists(public_path($profile->profile_image))
+                                ? asset($profile->profile_image)
+                                : asset('assets/img/default/user.png');
+                        @endphp
+                        <img src="{{ $profileAvatar }}" alt="user image"
+                            class="d-block h-auto ms-0 ms-sm-6 rounded user-profile-img" style="object-fit: cover;"
+                            onerror="this.onerror=null;this.src='{{ asset('assets/img/default/user.png') }}';" />
                     </div>
                     <div class="flex-grow-1 mt-3 mt-lg-5">
                         <div

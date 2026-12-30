@@ -123,11 +123,18 @@
             <!--/ Notification -->
 
             <!-- User -->
+            @php
+                $headerProfileImg = Auth::user()->profile->profile_image ?? null;
+                $headerAvatar = !empty($headerProfileImg) && file_exists(public_path($headerProfileImg))
+                    ? asset($headerProfileImg)
+                    : asset('assets/img/default/user.png');
+            @endphp
             <li class="nav-item navbar-dropdown dropdown-user dropdown">
                 <a class="nav-link dropdown-toggle hide-arrow p-0" href="javascript:void(0);" data-bs-toggle="dropdown">
                     <div class="avatar avatar-online">
-                        <img src="{{ asset(Auth::user()->profile->profile_image ?? 'assets/img/default/user.png') }}"
-                            alt="{{ env('APP_NAME') }}" class="rounded-circle" />
+                        <img src="{{ $headerAvatar }}"
+                            alt="{{ env('APP_NAME') }}" class="rounded-circle" style="object-fit: cover;"
+                            onerror="this.onerror=null;this.src='{{ asset('assets/img/default/user.png') }}';" />
                     </div>
                 </a>
                 <ul class="dropdown-menu dropdown-menu-end">
@@ -136,8 +143,9 @@
                             <div class="d-flex align-items-center">
                                 <div class="flex-shrink-0 me-2">
                                     <div class="avatar avatar-online">
-                                        <img src="{{ asset(Auth::user()->profile->profile_image ?? 'assets/img/default/user.png') }}"
-                                            alt="{{ env('APP_NAME') }}" class="rounded-circle" />
+                                        <img src="{{ $headerAvatar }}"
+                                            alt="{{ env('APP_NAME') }}" class="rounded-circle" style="object-fit: cover;"
+                                            onerror="this.onerror=null;this.src='{{ asset('assets/img/default/user.png') }}';" />
                                     </div>
                                 </div>
                                 <div class="flex-grow-1">
