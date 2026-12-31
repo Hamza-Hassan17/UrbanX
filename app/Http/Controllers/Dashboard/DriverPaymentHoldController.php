@@ -14,7 +14,7 @@ class DriverPaymentHoldController extends Controller
 {
     public function index(Request $request)
     {
-        $this->authorize('view finance');
+        $this->authorize('export payroll');
 
         $filter = $request->input('status', 'all');
         $search = trim((string) $request->input('search', ''));
@@ -77,7 +77,7 @@ class DriverPaymentHoldController extends Controller
 
     public function extend(Request $request, int $driverId)
     {
-        $this->authorize('view finance');
+        $this->authorize('export payroll');
 
         $validated = $request->validate([
             'extend_hours' => 'nullable|integer|min:1|max:336',
@@ -110,7 +110,7 @@ class DriverPaymentHoldController extends Controller
 
     public function unfreeze(Request $request, int $driverId)
     {
-        $this->authorize('view finance');
+        $this->authorize('export payroll');
 
         $validated = $request->validate([
             'note' => 'nullable|string|max:500',
@@ -135,7 +135,7 @@ class DriverPaymentHoldController extends Controller
 
     public function reapply(Request $request, int $driverId)
     {
-        $this->authorize('view finance');
+        $this->authorize('export payroll');
 
         $driver = User::role('driver')->findOrFail($driverId);
         $driver->payment_hold_extended_until = null;

@@ -38,7 +38,7 @@ class DriverWeeklyPaymentHoldTest extends TestCase
     private function makeFinanceAdmin(): User
     {
         $admin = $this->makeUser('finance');
-        $perm = Permission::firstOrCreate(['name' => 'view finance', 'guard_name' => 'web']);
+        $perm = Permission::firstOrCreate(['name' => 'export payroll', 'guard_name' => 'web']);
         $admin->givePermissionTo($perm);
         UserWorkspace::firstOrCreate(['user_id' => $admin->id, 'workspace' => 'platform']);
 
