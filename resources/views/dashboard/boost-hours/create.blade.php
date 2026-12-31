@@ -20,7 +20,15 @@
                     @csrf
                     <div class="row p-5">
                         <h3>{{ __('Add New Boost Hour') }}</h3>
-                        <div class="mb-4 col-md-4">
+                        <div class="mb-4 col-md-3">
+                            <label for="service_type" class="form-label">{{ __('Service') }}</label><span
+                                class="text-danger">*</span>
+                            <select class="form-select" id="service_type" name="service_type" required>
+                                <option value="ride" {{ old('service_type', $serviceType ?? 'ride') === 'ride' ? 'selected' : '' }}>{{ __('Rides (Taxi)') }}</option>
+                                <option value="delivery" {{ old('service_type', $serviceType ?? 'ride') === 'delivery' ? 'selected' : '' }}>{{ __('Food Delivery') }}</option>
+                            </select>
+                        </div>
+                        <div class="mb-4 col-md-3">
                             <label for="start" class="form-label">{{ __('Start Hour') }}</label><span
                                 class="text-danger">*</span>
                             <input class="form-control @error('start') is-invalid @enderror" type="time" id="start"

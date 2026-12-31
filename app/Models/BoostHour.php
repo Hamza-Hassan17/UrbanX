@@ -10,6 +10,7 @@ class BoostHour extends Model
     use HasFactory;
 
     protected $fillable = [
+        'service_type',
         'start',
         'end',
         'multiplier',

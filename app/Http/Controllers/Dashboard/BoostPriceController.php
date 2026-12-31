@@ -11,15 +11,25 @@ use Illuminate\Support\Facades\Validator;
 
 class BoostPriceController extends Controller
 {
+    private function currentServiceType(Request $request): string
+    {
+        if ($request->filled('service_type') && in_array($request->input('service_type'), ['ride', 'delivery'], true)) {
+            return $request->input('service_type');
+        }
+
+        return session('workspace') === 'delivery' ? 'delivery' : 'ride';
+    }
+
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         $this->authorize('view boost hour');
         try {
-            $boostHours = BoostHour::get();
-            return view('dashboard.boost-hours.index',compact('boostHours'));
+            $serviceType = $this->currentServiceType($request);
+            $boostHours = BoostHour::where('service_type', $serviceType)->orderBy('start')->get();
+            return view('dashboard.boost-hours.index', compact('boostHours', 'serviceType'));
         } catch (\Throwable $th) {
             Log::error('Boost Hour Index Failed', ['error' => $th->getMessage()]);
             return redirect()->back()->with('error', "Something went wrong! Please try again later");
@@ -30,11 +40,12 @@ class BoostPriceController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create()
+    public function create(Request $request)
     {
         $this->authorize('create boost hour');
         try {
-            return view('dashboard.boost-hours.create');
+            $serviceType = $this->currentServiceType($request);
+            return view('dashboard.boost-hours.create', compact('serviceType'));
         } catch (\Throwable $th) {
             Log::error('Boost Hour Create Failed', ['error' => $th->getMessage()]);
             return redirect()->back()->with('error', "Something went wrong! Please try again later");
@@ -49,6 +60,7 @@ class BoostPriceController extends Controller
     {
         $this->authorize('create boost hour');
         $validator = Validator::make($request->all(), [
+            'service_type' => ['nullable', 'in:ride,delivery'],
             'start' => ['required', 'date_format:H:i'],
             'end' => ['required', 'date_format:H:i'],
             'multiplier' => ['required', 'numeric', 'min:1'],
@@ -64,13 +76,14 @@ class BoostPriceController extends Controller
         try {
             DB::beginTransaction();
             $boostHours = new BoostHour();
+            $boostHours->service_type = $this->currentServiceType($request);
             $boostHours->start = $request->start;
             $boostHours->end = $request->end;
             $boostHours->multiplier = $request->multiplier;
             $boostHours->save();
 
             DB::commit();
-            return redirect()->route('dashboard.boost-hours.index')->with('success', 'Boost Hour Created Successfully');
+            return redirect()->route('dashboard.boost-hours.index', ['service_type' => $boostHours->service_type])->with('success', 'Boost Hour Created Successfully');
         } catch (\Throwable $th) {
             throw $th;
             DB::rollBack();
@@ -110,6 +123,7 @@ class BoostPriceController extends Controller
     {
         $this->authorize('update boost hour');
         $validator = Validator::make($request->all(), [
+            'service_type' => ['nullable', 'in:ride,delivery'],
             'start' => ['required', 'date_format:H:i'],
             'end' => ['required', 'date_format:H:i'],
             'multiplier' => ['required', 'numeric', 'min:1'],
@@ -125,13 +139,16 @@ class BoostPriceController extends Controller
         try {
             DB::beginTransaction();
             $boostHour = BoostHour::findOrFail($id);
+            if ($request->filled('service_type')) {
+                $boostHour->service_type = $request->service_type;
+            }
             $boostHour->start = $request->start;
             $boostHour->end = $request->end;
             $boostHour->multiplier = $request->multiplier;
             $boostHour->save();
 
             DB::commit();
-            return redirect()->route('dashboard.boost-hours.index')->with('success', 'Boost Hour Updated Successfully');
+            return redirect()->route('dashboard.boost-hours.index', ['service_type' => $boostHour->service_type])->with('success', 'Boost Hour Updated Successfully');
         } catch (\Throwable $th) {
             throw $th;
             DB::rollBack();

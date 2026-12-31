@@ -91,6 +91,7 @@ class RideController extends Controller
             /* 🔥 Get current boost hour */
             $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
+                ->where('service_type', 'ride')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)
                 ->first();
@@ -285,6 +286,7 @@ class RideController extends Controller
             /* 🔥 Get current boost hour */
             $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
+                ->where('service_type', 'ride')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)
                 ->first();
@@ -434,7 +436,7 @@ class RideController extends Controller
         }
 
         $now = now('Asia/Karachi')->format('H:i');
-        $busyHour = DB::table('boost_hours')->where('start', '<=', $now)->where('end', '>=', $now)->first();
+        $busyHour = DB::table('boost_hours')->where('service_type', 'ride')->where('start', '<=', $now)->where('end', '>=', $now)->first();
         $multiplier = $busyHour ? (float) $busyHour->multiplier : 1.0;
         $subtotal = round($fare * $multiplier, 2);
 

@@ -469,6 +469,11 @@
 
             <div class="col-lg-4">
                 <!-- Passenger Information -->
+                @php
+                    $displayPassengerName = $ride->booking_passenger_name ?: ($ride->passenger->name ?? 'N/A');
+                    $displayPassengerPhone = $ride->passenger->phone ?? '';
+                    $displayPassengerEmail = $ride->passenger->email ?? 'N/A';
+                @endphp
                 <div class="card mb-4">
                     <div class="card-header">
                         <h5 class="mb-0">Passenger Information</h5>
@@ -477,17 +482,17 @@
                         <div class="d-flex align-items-center mb-3">
                             <div class="avatar avatar-md me-3">
                                 <span class="avatar-initial rounded-circle bg-label-primary">
-                                    {{ substr($ride->passenger->name ?? 'P', 0, 1) }}
+                                    {{ strtoupper(substr($displayPassengerName, 0, 1)) }}
                                 </span>
                             </div>
                             <div>
-                                <h6 class="mb-0">{{ $ride->passenger->name ?? 'N/A' }}</h6>
-                                <small>{{ $ride->passenger->phone ?? '' }}</small>
+                                <h6 class="mb-0">{{ $displayPassengerName }}</h6>
+                                <small>{{ $displayPassengerPhone }}</small>
                             </div>
                         </div>
                         <div class="mb-2">
                             <span class="info-label">Email:</span>
-                            <span class="info-value">{{ $ride->passenger->email ?? 'N/A' }}</span>
+                            <span class="info-value">{{ $displayPassengerEmail }}</span>
                         </div>
                     </div>
                 </div>

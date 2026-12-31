@@ -770,6 +770,7 @@ class CustomerController extends Controller
              * kept as-is from before this fix. */
             $now = now('Asia/Karachi')->format('H:i');
             $busyHour = DB::table('boost_hours')
+                ->where('service_type', 'delivery')
                 ->where('start', '<=', $now)
                 ->where('end', '>=', $now)
                 ->first();

@@ -140,9 +140,11 @@ class RideController extends Controller
             // flag (if any) lives on its restaurant_orders row, not here.
             $relatedOrder = RestaurantOrder::with('items.restaurantItem:id,name')->where('ride_id', $ride->id)->first();
 
-            // Check for boost hour
-            $requestedTime = \Carbon\Carbon::parse($ride->requested_at)->format('H:i:s');
-            $boostHour = BoostHour::where('start', '<=', $requestedTime)
+            // Check for boost hour (scoped by service_type: delivery vs ride)
+            $requestedTime = \Carbon\Carbon::parse($ride->requested_at)->timezone('Asia/Karachi')->format('H:i:s');
+            $boostServiceType = $ride->ride_type === 'delivery' ? 'delivery' : 'ride';
+            $boostHour = BoostHour::where('service_type', $boostServiceType)
+                ->where('start', '<=', $requestedTime)
                 ->where('end', '>=', $requestedTime)
                 ->first();
 

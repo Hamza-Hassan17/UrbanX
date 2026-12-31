@@ -14,12 +14,23 @@
         <!-- Boost Hours List Table -->
         <div class="card">
             <div class="card-header">
-                <p class="text-muted mb-3">{{ __('Boost hour times use Pakistan Standard Time (PKT, Asia/Karachi).') }}</p>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <div>
+                        <h5 class="mb-1">{{ $serviceType === 'delivery' ? __('Food Delivery Boost Hours') : __('Ride Boost Hours') }}</h5>
+                        <p class="text-muted mb-0">{{ __('Boost hour times use Pakistan Standard Time (PKT, Asia/Karachi).') }}</p>
+                    </div>
+                    <div class="btn-group" role="group">
+                        <a href="{{ route('dashboard.boost-hours.index', ['service_type' => 'ride']) }}"
+                           class="btn btn-sm {{ $serviceType === 'ride' ? 'btn-primary' : 'btn-outline-primary' }}">{{ __('Rides') }}</a>
+                        <a href="{{ route('dashboard.boost-hours.index', ['service_type' => 'delivery']) }}"
+                           class="btn btn-sm {{ $serviceType === 'delivery' ? 'btn-primary' : 'btn-outline-primary' }}">{{ __('Food Delivery') }}</a>
+                    </div>
+                </div>
                 @canany(['create boost hour'])
-                    <a href="{{ route('dashboard.boost-hours.create') }}"
+                    <a href="{{ route('dashboard.boost-hours.create', ['service_type' => $serviceType]) }}"
                         class="add-new btn btn-primary waves-effect waves-light">
                         <i class="ti ti-plus me-0 me-sm-1 ti-xs"></i><span
-                            class="d-none d-sm-inline-block">{{ __('Add New Boost Hour') }}</span>
+                            class="d-none d-sm-inline-block">{{ $serviceType === 'delivery' ? __('Add Food Delivery Boost Hour') : __('Add Ride Boost Hour') }}</span>
                     </a>
                 @endcan
             </div>
