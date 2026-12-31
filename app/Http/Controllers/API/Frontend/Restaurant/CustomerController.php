@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\API\Frontend\Restaurant;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomerAddress;
 use App\Models\Restaurant;
 use App\Models\RestaurantCart;
 use App\Models\RestaurantCartItem;
@@ -44,15 +45,18 @@ class CustomerController extends Controller
             ])
                 ->where('is_active', 'active')
                 ->where('is_approved', true)
+                ->where('is_open', 'open')
                 ->orderByDesc('total_orders')
-                ->limit(5)
                 ->get();
 
-            $popularRestaurants = $popularRestaurants->map(function ($item) {
-                $item->logo = $item->logo ? url('storage/' . $item->logo) : null;
-                $item->cover_image = $item->cover_image ? url('storage/' . $item->cover_image) : null;
-                return $item;
-            });
+            $popularRestaurants = $this->filterByMaxDistance($popularRestaurants, $request)
+                ->take(5)
+                ->map(function ($item) {
+                    $item->logo = $item->logo ? url('storage/' . $item->logo) : null;
+                    $item->cover_image = $item->cover_image ? url('storage/' . $item->cover_image) : null;
+                    return $item;
+                })
+                ->values();
 
             return response()->json([
                 'message' => 'Restaurant Customer Home Data',
@@ -89,29 +93,58 @@ class CustomerController extends Controller
         )));
     }
 
+    private function resolveCustomerLocation(Request $request): ?array
+    {
+        $lat = $request->input('lat', $request->input('latitude'));
+        $lang = $request->input('lang', $request->input('lng', $request->input('longitude')));
+
+        if ($lat !== null && $lat !== '' && $lang !== null && $lang !== '' && is_numeric($lat) && is_numeric($lang)) {
+            return ['lat' => (float) $lat, 'lang' => (float) $lang];
+        }
+
+        $user = $request->user();
+        if ($user) {
+            $defaultAddress = CustomerAddress::where('user_id', $user->id)
+                ->orderByDesc('is_default')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($defaultAddress && is_numeric($defaultAddress->latitude) && is_numeric($defaultAddress->longitude)) {
+                return ['lat' => (float) $defaultAddress->latitude, 'lang' => (float) $defaultAddress->longitude];
+            }
+
+            if ($user->lat !== null && $user->lat !== '' && $user->lang !== null && $user->lang !== '' && is_numeric($user->lat) && is_numeric($user->lang)) {
+                return ['lat' => (float) $user->lat, 'lang' => (float) $user->lang];
+            }
+        }
+
+        return null;
+    }
+
     /**
-     * Batch 1 Part 4 -- excludes restaurants beyond max delivery distance
-     * when the customer's delivery lat/lng is supplied. Optional (not
-     * required) so existing callers that don't pass it keep working
-     * unfiltered, per the "add fields, don't remove" compatibility rule.
+     * Excludes restaurants beyond max delivery distance (default 4 km) when
+     * the customer's location is supplied (or resolved from default address /
+     * user profile).
      */
     private function filterByMaxDistance($restaurants, Request $request)
     {
-        if (!$request->filled('lat') || !$request->filled('lang')) {
+        $location = $this->resolveCustomerLocation($request);
+        if ($location === null) {
             return $restaurants;
         }
 
-        // No customer distance limit any more (food can be delivered at any
-        // distance) -- the km setting now limits which riders see the order,
-        // see DeliveryController::getLatestRides(). Still annotates distance_km.
         $maxDelivery = FareBreakdownService::foodDeliveryFeeSettings()['max_delivery_km'];
 
-        return $restaurants->each(function ($restaurant) use ($request, $maxDelivery) {
-            if ($restaurant->latitude && $restaurant->longitude) {
-                $km = $this->haversineDistanceKm($request->lat, $request->lang, $restaurant->latitude, $restaurant->longitude);
-                $restaurant->delivers_to_you = $maxDelivery <= 0 || $km <= $maxDelivery;
-                $restaurant->distance_km = round($this->haversineDistanceKm($request->lat, $request->lang, $restaurant->latitude, $restaurant->longitude), 2);
+        return $restaurants->filter(function ($restaurant) use ($location, $maxDelivery) {
+            if ($restaurant->latitude === null || $restaurant->latitude === '' || $restaurant->longitude === null || $restaurant->longitude === '' || !is_numeric($restaurant->latitude) || !is_numeric($restaurant->longitude)) {
+                return $maxDelivery <= 0;
             }
+
+            $km = $this->haversineDistanceKm($location['lat'], $location['lang'], $restaurant->latitude, $restaurant->longitude);
+            $restaurant->distance_km = round($km, 2);
+            $restaurant->delivers_to_you = $maxDelivery <= 0 || $km <= $maxDelivery;
+
+            return $restaurant->delivers_to_you;
         })->values();
     }
 
@@ -158,7 +191,9 @@ class CustomerController extends Controller
     public function getRestaurants(Request $request, $category = null)
     {
         try {
-            $query = Restaurant::where('is_active', 'active')->where('is_approved', true);
+            $query = Restaurant::where('is_active', 'active')
+                ->where('is_approved', true)
+                ->where('is_open', 'open');
 
             if ($category) {
                 $query->whereHas('category', function ($q) use ($category) {
@@ -193,6 +228,7 @@ class CustomerController extends Controller
 
             $restaurants = Restaurant::where('is_active', 'active')
                 ->where('is_approved', true)
+                ->where('is_open', 'open')
                 ->where(function ($query) use ($searchTerm) {
                     $query->where('name', 'like', "%$searchTerm%")
                         ->orWhere('description', 'like', "%$searchTerm%");
@@ -221,12 +257,29 @@ class CustomerController extends Controller
     public function getRestaurantDetails(Request $request, $restaurant_id)
     {
         try {
-            $restaurant = Restaurant::with('category')->where('id', $restaurant_id)->where('is_active', 'active')->where('is_approved', true)->first();
+            $restaurant = Restaurant::with('category')
+                ->where('id', $restaurant_id)
+                ->where('is_active', 'active')
+                ->where('is_approved', true)
+                ->where('is_open', 'open')
+                ->first();
 
             if (!$restaurant) {
                 return response()->json([
                     'message' => 'Restaurant not found!'
                 ], Response::HTTP_NOT_FOUND);
+            }
+
+            $location = $this->resolveCustomerLocation($request);
+            if ($location !== null && $restaurant->latitude !== null && $restaurant->latitude !== '' && $restaurant->longitude !== null && $restaurant->longitude !== '') {
+                $maxDelivery = FareBreakdownService::foodDeliveryFeeSettings()['max_delivery_km'];
+                $km = $this->haversineDistanceKm($location['lat'], $location['lang'], $restaurant->latitude, $restaurant->longitude);
+                if ($maxDelivery > 0 && $km > $maxDelivery) {
+                    return response()->json([
+                        'message' => "This restaurant doesn't deliver to your location (outside {$maxDelivery} km radius)."
+                    ], Response::HTTP_NOT_FOUND);
+                }
+                $restaurant->distance_km = round($km, 2);
             }
 
             $restaurant->logo = $restaurant->logo ? url('storage/' . $restaurant->logo) : null;
@@ -1276,6 +1329,11 @@ class CustomerController extends Controller
             $user = $request->user();
 
             $favourites = RestaurantFavourite::where('user_id', $user->id)
+                ->whereHas('restaurant', function ($q) {
+                    $q->where('is_active', 'active')
+                        ->where('is_approved', true)
+                        ->where('is_open', 'open');
+                })
                 ->with('restaurant')
                 ->orderByDesc('created_at')
                 ->get()
@@ -1288,6 +1346,8 @@ class CustomerController extends Controller
                 })
                 ->filter()
                 ->values();
+
+            $favourites = $this->filterByMaxDistance($favourites, $request);
 
             return response()->json([
                 'message'    => 'Favourite Restaurants',

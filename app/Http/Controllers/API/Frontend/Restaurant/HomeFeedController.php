@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\API\Frontend\Restaurant;
 
 use App\Http\Controllers\Controller;
+use App\Models\CustomerAddress;
 use App\Models\HomeBanner;
 use App\Models\Restaurant;
 use App\Models\RestaurantCategory;
 use App\Models\RestaurantItem;
 use App\Models\RestaurantOrder;
+use App\Services\FareBreakdownService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -28,6 +30,9 @@ class HomeFeedController extends Controller
         $validator = Validator::make($request->all(), [
             'lat' => 'nullable|numeric',
             'lang' => 'nullable|numeric',
+            'latitude' => 'nullable|numeric',
+            'longitude' => 'nullable|numeric',
+            'lng' => 'nullable|numeric',
         ]);
         if ($validator->fails()) {
             return response()->json(['message' => $validator->errors()->first(), 'errors' => $validator->errors()], Response::HTTP_BAD_REQUEST);
@@ -77,10 +82,28 @@ class HomeFeedController extends Controller
                 ->limit(self::SECTION_LIMIT)
                 ->get();
 
+            $location = $this->resolveCustomerLocation($request);
+            $maxDeliveryKm = FareBreakdownService::foodDeliveryFeeSettings()['max_delivery_km'];
+
             $dishes = RestaurantItem::where('is_active', 'active')
                 ->where('is_available', '1')
                 ->where('discount_percentage', '>', 0)
-                ->whereHas('restaurant', fn ($q) => $q->where('is_active', 'active')->where('is_approved', true))
+                ->whereHas('restaurant', function ($q) use ($location, $maxDeliveryKm) {
+                    $q->where('is_active', 'active')
+                        ->where('is_approved', true)
+                        ->where('is_open', 'open');
+
+                    if ($location !== null && $maxDeliveryKm > 0) {
+                        $q->whereNotNull('latitude')
+                            ->whereNotNull('longitude')
+                            ->where('latitude', '!=', '')
+                            ->where('longitude', '!=', '')
+                            ->whereRaw(
+                                '(6371 * acos(least(1, greatest(-1, cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude)))))) <= ?',
+                                [$location['lat'], $location['lang'], $location['lat'], $maxDeliveryKm]
+                            );
+                    }
+                })
                 ->with('restaurant:id,name,is_open')
                 ->orderByDesc('discount_percentage')
                 ->limit(self::SECTION_LIMIT)
@@ -121,6 +144,9 @@ class HomeFeedController extends Controller
         $validator = Validator::make($request->all(), [
             'lat' => 'nullable|numeric',
             'lang' => 'nullable|numeric',
+            'latitude' => 'nullable|numeric',
+            'longitude' => 'nullable|numeric',
+            'lng' => 'nullable|numeric',
             'sort' => 'nullable|in:nearest,rating,popular',
             'category_id' => 'nullable|integer',
             'min_rating' => 'nullable|numeric|min:1|max:5',
@@ -135,17 +161,14 @@ class HomeFeedController extends Controller
         try {
             $query = $this->restaurantQuery($request)
                 ->when($request->filled('category_id'), fn ($q) => $q->where('restaurant_category_id', $request->category_id))
-                ->when($request->boolean('open_now'), fn ($q) => $q->where('is_open', 'open'))
                 ->when($request->boolean('offers'), fn ($q) => $q->whereHas('items', fn ($i) => $this->discounted($i)))
                 ->when($request->filled('min_rating'), fn ($q) => $q->whereRaw(
                     '(select avg(rating) from restaurant_reviews where restaurant_reviews.restaurant_id = restaurants.id) >= ?',
                     [(float) $request->min_rating]
-                ))
-                // Open restaurants always list above closed ones.
-                ->orderByRaw("is_open = 'open' desc");
+                ));
 
             $sort = $request->input('sort', 'nearest');
-            if ($sort === 'nearest' && $this->hasLocation($request)) {
+            if ($sort === 'nearest' && $this->resolveCustomerLocation($request) !== null) {
                 $query->orderByRaw('distance_km is null')->orderBy('distance_km');
             } elseif ($sort === 'rating') {
                 $query->orderByDesc('reviews_avg_rating');
@@ -178,9 +201,32 @@ class HomeFeedController extends Controller
             : null;
     }
 
-    private function hasLocation(Request $request): bool
+    private function resolveCustomerLocation(Request $request): ?array
     {
-        return $request->filled('lat') && $request->filled('lang');
+        $lat = $request->input('lat', $request->input('latitude'));
+        $lang = $request->input('lang', $request->input('lng', $request->input('longitude')));
+
+        if ($lat !== null && $lat !== '' && $lang !== null && $lang !== '' && is_numeric($lat) && is_numeric($lang)) {
+            return ['lat' => (float) $lat, 'lang' => (float) $lang];
+        }
+
+        $user = $request->user();
+        if ($user) {
+            $defaultAddress = CustomerAddress::where('user_id', $user->id)
+                ->orderByDesc('is_default')
+                ->orderByDesc('id')
+                ->first();
+
+            if ($defaultAddress && is_numeric($defaultAddress->latitude) && is_numeric($defaultAddress->longitude)) {
+                return ['lat' => (float) $defaultAddress->latitude, 'lang' => (float) $defaultAddress->longitude];
+            }
+
+            if ($user->lat !== null && $user->lat !== '' && $user->lang !== null && $user->lang !== '' && is_numeric($user->lat) && is_numeric($user->lang)) {
+                return ['lat' => (float) $user->lat, 'lang' => (float) $user->lang];
+            }
+        }
+
+        return null;
     }
 
     private function discounted($itemQuery)
@@ -194,17 +240,36 @@ class HomeFeedController extends Controller
             ->select('restaurants.*')
             ->where('restaurants.is_active', 'active')
             ->where('restaurants.is_approved', true)
+            ->where('restaurants.is_open', 'open')
             ->with('category:id,name')
             ->withAvg('reviews', 'rating')
             ->withCount('reviews')
             ->withCount(['orders as total_orders' => fn ($q) => $q->whereIn('status', ['delivered', 'completed'])])
             ->withCount(['items as offer_items_count' => fn ($q) => $this->discounted($q)]);
 
-        if ($this->hasLocation($request)) {
-            $query->selectRaw(
-                'round(6371 * acos(least(1, greatest(-1, cos(radians(?)) * cos(radians(latitude)) * cos(radians(longitude) - radians(?)) + sin(radians(?)) * sin(radians(latitude))))), 2) as distance_km',
-                [(float) $request->lat, (float) $request->lang, (float) $request->lat]
-            );
+        $location = $this->resolveCustomerLocation($request);
+        if ($location !== null) {
+            $haversineExpr = '(6371 * acos(least(1, greatest(-1, cos(radians(?)) * cos(radians(restaurants.latitude)) * cos(radians(restaurants.longitude) - radians(?)) + sin(radians(?)) * sin(radians(restaurants.latitude))))))';
+
+            $query->selectRaw("round({$haversineExpr}, 2) as distance_km", [
+                $location['lat'],
+                $location['lang'],
+                $location['lat'],
+            ]);
+
+            $maxDeliveryKm = FareBreakdownService::foodDeliveryFeeSettings()['max_delivery_km'];
+            if ($maxDeliveryKm > 0) {
+                $query->whereNotNull('restaurants.latitude')
+                    ->whereNotNull('restaurants.longitude')
+                    ->where('restaurants.latitude', '!=', '')
+                    ->where('restaurants.longitude', '!=', '')
+                    ->whereRaw("{$haversineExpr} <= ?", [
+                        $location['lat'],
+                        $location['lang'],
+                        $location['lat'],
+                        $maxDeliveryKm,
+                    ]);
+            }
         }
 
         return $query;
