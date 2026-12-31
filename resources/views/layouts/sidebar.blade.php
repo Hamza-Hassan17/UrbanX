@@ -512,6 +512,11 @@
                             </a>
                         </li>
                     @endcan
+                    <li class="menu-item {{ request()->routeIs('dashboard.finance.payment-holds.*') ? 'active' : '' }}">
+                        <a href="{{route('dashboard.finance.payment-holds.index')}}" class="menu-link" style="color: #fff !important;">
+                            <div>{{__('Driver Payment Holds')}}</div>
+                        </a>
+                    </li>
                 </ul>
             </li>
         @endcan
