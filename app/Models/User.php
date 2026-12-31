@@ -69,6 +69,8 @@ class User  extends Authenticatable implements MustVerifyEmail
     protected $casts = [
         'online_status_changed_at' => 'datetime',
         'last_location_at' => 'datetime',
+        'payment_hold_extended_until' => 'datetime',
+        'payment_hold_waived_cutoff_at' => 'datetime',
     ];
 
     /**

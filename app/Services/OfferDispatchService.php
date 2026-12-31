@@ -71,7 +71,7 @@ class OfferDispatchService
             if ($isDelivery && RiderCashService::isOverLimit($driver->id)) {
                 continue;
             }
-            if (!$isDelivery && class_exists(TaxiBalanceService::class) && TaxiBalanceService::isOverLimit($driver->id)) {
+            if (!$isDelivery && class_exists(TaxiBalanceService::class) && (TaxiBalanceService::isOverLimit($driver->id) || TaxiBalanceService::isPaymentHoldActive($driver->id))) {
                 continue;
             }
 

@@ -295,6 +295,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('finance/reports/export-excel', [FinanceController::class, 'exportReportExcel'])->name('finance.reports.export-excel');
             Route::get('finance/restaurant-payable', [FinanceController::class, 'restaurantPayable'])->name('finance.restaurant-payable');
             Route::post('finance/restaurant-payable/mark-paid', [FinanceController::class, 'markRestaurantPayoutAsPaid'])->name('finance.restaurant-payable.mark-paid');
+            Route::get('finance/payment-holds', [\App\Http\Controllers\Dashboard\DriverPaymentHoldController::class, 'index'])->name('finance.payment-holds.index');
+            Route::post('finance/payment-holds/{driverId}/extend', [\App\Http\Controllers\Dashboard\DriverPaymentHoldController::class, 'extend'])->name('finance.payment-holds.extend');
+            Route::post('finance/payment-holds/{driverId}/unfreeze', [\App\Http\Controllers\Dashboard\DriverPaymentHoldController::class, 'unfreeze'])->name('finance.payment-holds.unfreeze');
+            Route::post('finance/payment-holds/{driverId}/reapply', [\App\Http\Controllers\Dashboard\DriverPaymentHoldController::class, 'reapply'])->name('finance.payment-holds.reapply');
 
             //Pricing & Fees (Batch 1 Part 1, super-admin only)
             Route::get('pricing-fees', [PricingFeesController::class, 'index'])->name('pricing-fees.index');

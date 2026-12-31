@@ -161,10 +161,20 @@ class RideController extends Controller
             }
 
             // Batch 2 Part 5 -- taxi drivers at or above their outstanding
-            // balance (commission+SST owed on cash fares) get no new
-            // offers until they settle. Same pattern/wording as the
-            // rider cash limit above, worded for taxi drivers.
+            // balance (commission+SST owed on cash fares) OR on weekly
+            // Tuesday 12:00 PM payment hold get no new offers until they settle.
             if (!$isDeliveryVehicle) {
+                $paymentHold = \App\Services\TaxiBalanceService::paymentHoldStatus($driver);
+                if ($paymentHold['is_on_hold']) {
+                    return response()->json([
+                        'rides' => [],
+                        'message' => 'Clear your dues/payment',
+                        'offer_block_reason' => 'weekly_payment_hold',
+                        'payment_hold' => $paymentHold,
+                        'outstanding_balance' => $paymentHold['amount_due'],
+                    ], 200);
+                }
+
                 $balance = \App\Services\TaxiBalanceService::currentBalance($driver->id);
                 $limit = \App\Services\DispatchSettingsService::taxiOutstandingLimit();
                 if ($balance >= $limit) {
@@ -609,10 +619,21 @@ class RideController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
-        if (!$isDeliveryVehicle && \App\Services\TaxiBalanceService::isOverLimit(auth()->id())) {
-            return response()->json([
-                'message' => 'Your outstanding balance is over the limit. Please settle with the office before accepting new rides.'
-            ], Response::HTTP_FORBIDDEN);
+        if (!$isDeliveryVehicle) {
+            $paymentHold = \App\Services\TaxiBalanceService::paymentHoldStatus(auth()->id());
+            if ($paymentHold['is_on_hold']) {
+                return response()->json([
+                    'message' => 'Clear your dues/payment',
+                    'offer_block_reason' => 'weekly_payment_hold',
+                    'payment_hold' => $paymentHold,
+                ], Response::HTTP_FORBIDDEN);
+            }
+
+            if (\App\Services\TaxiBalanceService::isOverLimit(auth()->id())) {
+                return response()->json([
+                    'message' => 'Your outstanding balance is over the limit. Please settle with the office before accepting new rides.'
+                ], Response::HTTP_FORBIDDEN);
+            }
         }
 
         DB::beginTransaction();
@@ -1155,6 +1176,9 @@ class RideController extends Controller
                 'total_owed' => $owedBreakdown['total_owed'],
                 'offline_settlement_enabled' => $offlineEnabled,
                 'offline_settlement_locked' => !$offlineEnabled,
+                'payment_hold' => ($request->user()->hasRole('driver') && !$request->user()->hasRole('rider'))
+                    ? \App\Services\TaxiBalanceService::paymentHoldStatus($request->user())
+                    : null,
             ], Response::HTTP_OK);
         } catch (\Throwable $th) {
             Log::error('Driver Earnings Failed', ['error' => $th->getMessage()]);

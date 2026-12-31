@@ -638,6 +638,17 @@ class DriverDetailsController extends Controller
                 ], Response::HTTP_FORBIDDEN);
             }
 
+            if ($user->hasRole('driver') && !$user->hasRole('rider')) {
+                $paymentHold = \App\Services\TaxiBalanceService::paymentHoldStatus($user);
+                if ($paymentHold['is_on_hold']) {
+                    return response()->json([
+                        'message' => 'Clear your dues/payment',
+                        'offer_block_reason' => 'weekly_payment_hold',
+                        'payment_hold' => $paymentHold,
+                    ], Response::HTTP_FORBIDDEN);
+                }
+            }
+
             \App\Services\DriverPresenceService::goOnline(
                 $user,
                 $request->filled('latitude') ? (float) $request->latitude : null,
@@ -678,10 +689,13 @@ class DriverDetailsController extends Controller
 
     public function getOnlineStatus(Request $request)
     {
-        return response()->json(
-            \App\Services\DriverPresenceService::payload($request->user()),
-            Response::HTTP_OK
-        );
+        $user = $request->user();
+        $payload = \App\Services\DriverPresenceService::payload($user);
+        if ($user->hasRole('driver') && !$user->hasRole('rider')) {
+            $payload['payment_hold'] = \App\Services\TaxiBalanceService::paymentHoldStatus($user);
+        }
+
+        return response()->json($payload, Response::HTTP_OK);
     }
 
     public function updateSelfie(Request $request)

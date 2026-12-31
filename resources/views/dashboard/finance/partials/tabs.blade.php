@@ -21,4 +21,8 @@
         <a class="nav-link {{ request()->routeIs('dashboard.finance.restaurant-payable') ? 'active' : '' }}"
             href="{{ route('dashboard.finance.restaurant-payable') }}">{{ __('Restaurant Payable') }}</a>
     </li>
+    <li class="nav-item">
+        <a class="nav-link {{ request()->routeIs('dashboard.finance.payment-holds.*') ? 'active' : '' }}"
+            href="{{ route('dashboard.finance.payment-holds.index') }}">{{ __('Driver Payment Holds') }}</a>
+    </li>
 </ul>

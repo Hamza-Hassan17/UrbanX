@@ -6,6 +6,7 @@ use App\Models\RestaurantOrder;
 use App\Models\Ride;
 use App\Models\RiderCashLedger;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -212,5 +213,128 @@ class TaxiBalanceService
     public static function isOverLimit(int $driverId): bool
     {
         return self::currentBalance($driverId) >= DispatchSettingsService::taxiOutstandingLimit();
+    }
+
+    /**
+     * Most recent Tuesday 12:00 PM (Asia/Karachi) cutoff at or before $now.
+     * Drivers who have unpaid dues accrued before this cutoff and haven't
+     * cleared them are placed on temporary payment hold unless admin has
+     * extended their deadline or manually unfrozen them for this cycle.
+     */
+    public static function latestWeeklyCutoff(?Carbon $now = null): Carbon
+    {
+        $nowKarachi = ($now ? $now->copy() : now())->timezone('Asia/Karachi');
+        $tuesdayNoon = $nowKarachi->copy()->startOfWeek(Carbon::MONDAY)->addDay()->setTime(12, 0, 0);
+
+        if ($nowKarachi->lt($tuesdayNoon)) {
+            $tuesdayNoon->subWeek();
+        }
+
+        return $tuesdayNoon;
+    }
+
+    /**
+     * Next upcoming Tuesday 12:00 PM (Asia/Karachi) deadline.
+     */
+    public static function nextWeeklyCutoff(?Carbon $now = null): Carbon
+    {
+        return self::latestWeeklyCutoff($now)->copy()->addWeek();
+    }
+
+    /**
+     * Compute the full weekly payment-hold status for a taxi driver.
+     *
+     * @return array{
+     *   is_on_hold: bool,
+     *   status: string,
+     *   message: ?string,
+     *   amount_due: float,
+     *   overdue_amount: float,
+     *   deadline_at: string,
+     *   next_deadline_at: string,
+     *   extended_until: ?string,
+     *   waived_for_cycle: bool,
+     *   note: ?string
+     * }
+     */
+    public static function paymentHoldStatus(User|int $driverOrId, ?Carbon $now = null): array
+    {
+        $driver = $driverOrId instanceof User ? $driverOrId : User::find($driverOrId);
+        $nowKarachi = ($now ? $now->copy() : now())->timezone('Asia/Karachi');
+        $cutoff = self::latestWeeklyCutoff($nowKarachi);
+        $nextCutoff = $cutoff->copy()->addWeek();
+
+        if (!$driver) {
+            return [
+                'is_on_hold' => false,
+                'status' => 'clear',
+                'message' => null,
+                'amount_due' => 0.0,
+                'overdue_amount' => 0.0,
+                'deadline_at' => $cutoff->toIso8601String(),
+                'next_deadline_at' => $nextCutoff->toIso8601String(),
+                'extended_until' => null,
+                'waived_for_cycle' => false,
+                'note' => null,
+            ];
+        }
+
+        $currentBalance = round(max(0.0, self::currentBalance($driver->id)), 2);
+        $cutoffUtc = $cutoff->copy()->timezone(config('app.timezone', 'UTC'));
+
+        // Overdue dues = debits created before the Tuesday 12:00 PM cutoff
+        // minus all settlements recorded up to now (capped at currentBalance).
+        $debitsBeforeCutoff = (float) RiderCashLedger::where('rider_id', $driver->id)
+            ->whereIn('entry_type', ['owed', 'collected'])
+            ->where('created_at', '<=', $cutoffUtc)
+            ->sum('amount');
+
+        $totalSettled = (float) RiderCashLedger::where('rider_id', $driver->id)
+            ->where('entry_type', 'settled')
+            ->sum('amount');
+
+        $overdueAmount = round(min($currentBalance, max(0.0, $debitsBeforeCutoff - $totalSettled)), 2);
+
+        $extendedUntil = $driver->payment_hold_extended_until
+            ? $driver->payment_hold_extended_until->copy()->timezone('Asia/Karachi')
+            : null;
+        $isExtended = $extendedUntil !== null && $extendedUntil->gt($nowKarachi);
+
+        $waivedCutoff = $driver->payment_hold_waived_cutoff_at
+            ? $driver->payment_hold_waived_cutoff_at->copy()->timezone('Asia/Karachi')
+            : null;
+        $waivedForCycle = $waivedCutoff !== null && $waivedCutoff->gte($cutoff);
+
+        $isOnHold = $overdueAmount > 0 && !$isExtended && !$waivedForCycle;
+
+        if ($currentBalance <= 0) {
+            $status = 'clear';
+        } elseif ($isOnHold) {
+            $status = 'on_hold';
+        } elseif ($overdueAmount > 0 && $isExtended) {
+            $status = 'extended';
+        } elseif ($overdueAmount > 0 && $waivedForCycle) {
+            $status = 'unfrozen';
+        } else {
+            $status = 'active';
+        }
+
+        return [
+            'is_on_hold' => $isOnHold,
+            'status' => $status,
+            'message' => $isOnHold ? 'Clear your dues/payment' : null,
+            'amount_due' => $currentBalance,
+            'overdue_amount' => $overdueAmount,
+            'deadline_at' => $cutoff->toIso8601String(),
+            'next_deadline_at' => $nextCutoff->toIso8601String(),
+            'extended_until' => $isExtended ? $extendedUntil->toIso8601String() : null,
+            'waived_for_cycle' => $waivedForCycle,
+            'note' => $driver->payment_hold_note,
+        ];
+    }
+
+    public static function isPaymentHoldActive(User|int $driverOrId, ?Carbon $now = null): bool
+    {
+        return self::paymentHoldStatus($driverOrId, $now)['is_on_hold'];
     }
 }
