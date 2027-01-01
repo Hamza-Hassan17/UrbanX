@@ -26,7 +26,7 @@
                         <i class="ti ti-refresh-dot d-block d-sm-none"></i>
                         <span class="d-none d-sm-block">{{ __('Reset') }}</span>
                     </button>
-                    <div>{{ __('Allowed JPG, JPEG, PNG, or WEBP. Max size of') }} {{ \App\Helpers\Helper::getMaxUploadSize() }}</div>
+                    <div>{{ __('Allowed JPG, JPEG, PNG, or WEBP. Max size of 15 MB.') }}</div>
                     @error('profile_image')
                         <span class="text-danger d-block">
                             <strong>{{ $message }}</strong>
