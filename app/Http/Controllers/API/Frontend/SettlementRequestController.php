@@ -121,7 +121,7 @@ class SettlementRequestController extends Controller
             $receiptPath = $request->file('receipt_image')->store('uploads/settlement-receipts', 'public');
         }
 
-        $scope = $this->resolveScope($user);
+        $scope = $this->resolveScope($user, $request);
 
         $settlement = SettlementRequest::create([
             'user_id' => $user->id,
@@ -160,8 +160,17 @@ class SettlementRequestController extends Controller
         ], Response::HTTP_CREATED);
     }
 
-    private function resolveScope(User $user): string
+    private function resolveScope(User $user, ?Request $request = null): string
     {
+        if ($request) {
+            if ($request->is('api/restaurant/delivery/*')) {
+                return 'delivery';
+            }
+            if ($request->is('api/driver/*')) {
+                return 'taxi';
+            }
+        }
+
         if ($user->hasRole('rider')) {
             return 'delivery';
         }
